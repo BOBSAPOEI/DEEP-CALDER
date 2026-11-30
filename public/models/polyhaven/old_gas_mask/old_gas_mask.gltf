@@ -69,17 +69,17 @@
     {
       "mimeType": "image/jpeg",
       "name": "old_gas_mask_nor_gl",
-      "uri": "textures/old_gas_mask_nor_gl_1k.jpg"
+      "uri": "textures/old_gas_mask_nor_gl_2k.jpg"
     },
     {
       "mimeType": "image/jpeg",
       "name": "old_gas_mask_diff",
-      "uri": "textures/old_gas_mask_diff_1k.jpg"
+      "uri": "textures/old_gas_mask_diff_2k.jpg"
     },
     {
       "mimeType": "image/jpeg",
       "name": "old_gas_mask_metal-old_gas_mask_rough",
-      "uri": "textures/old_gas_mask_arm_1k.jpg"
+      "uri": "textures/old_gas_mask_arm_2k.jpg"
     }
   ],
   "accessors": [

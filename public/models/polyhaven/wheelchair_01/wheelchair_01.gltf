@@ -69,17 +69,17 @@
     {
       "mimeType": "image/jpeg",
       "name": "wheelchair_01_nor_gl",
-      "uri": "textures/wheelchair_01_nor_gl_1k.jpg"
+      "uri": "textures/wheelchair_01_nor_gl_2k.jpg"
     },
     {
       "mimeType": "image/jpeg",
       "name": "wheelchair_01_diff.png",
-      "uri": "textures/wheelchair_01_diff_1k.jpg"
+      "uri": "textures/wheelchair_01_diff_2k.jpg"
     },
     {
       "mimeType": "image/jpeg",
       "name": "wheelchair_01_metal.png-wheelchair_01_rough.png",
-      "uri": "textures/wheelchair_01_arm_1k.jpg"
+      "uri": "textures/wheelchair_01_arm_2k.jpg"
     }
   ],
   "accessors": [

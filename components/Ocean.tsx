@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createMegalodon } from "@/lib/megalodon";
 import { createSeabed } from "@/lib/seabed";
@@ -176,6 +175,42 @@ function frostNormalMap() {
   return t;
 }
 
+/**
+ * Reflection environment: an underwater "light studio" — dim blue water all round, a bright sun disc and
+ * window high above, and long light strips at the sides. Facets on the ice and props catch these as crisp
+ * highlights, which is what makes faceted glass read as solid 3D.
+ */
+function underwaterStudio() {
+  const sc = new THREE.Scene();
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(50, 48, 24),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      vertexShader: "varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
+      fragmentShader:
+        "varying vec3 vP; void main(){ float h = vP.y * 0.5 + 0.5; vec3 c = mix(vec3(0.004,0.01,0.02), vec3(0.08,0.16,0.3), pow(h, 1.6)); gl_FragColor = vec4(c, 1.0); }",
+    }),
+  );
+  sc.add(dome);
+  const panel = (w: number, h: number, color: number, intensity: number, pos: [number, number, number]) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity), side: THREE.DoubleSide }));
+    m.position.set(...pos);
+    m.lookAt(0, 0, 0);
+    sc.add(m);
+  };
+  panel(18, 18, 0xdfeaff, 7, [0, 40, 6]); // the sun / surface window
+  panel(6, 34, 0x9fc8ff, 4, [-38, 6, 10]); // cool strip, left
+  panel(4, 30, 0xffe2c4, 3, [36, 2, -14]); // warm strip, right
+  panel(30, 3, 0x7fb0e0, 2, [0, -6, -40]); // horizon glow behind
+  // a ring of thin light strips so every facet, whatever its angle, catches a crisp highlight
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    const y = -10 + ((i * 7) % 5) * 9;
+    panel(1.6, 16, i % 2 ? 0xcfe2ff : 0xa9c6ef, 2.6, [Math.cos(a) * 42, y, Math.sin(a) * 42]);
+  }
+  return sc;
+}
+
 export function Ocean() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -190,7 +225,7 @@ export function Ocean() {
     } catch {
       return; // no WebGL: the CSS water stays
     }
-    const dpr = Math.min(window.devicePixelRatio, mobile ? 1.5 : 1.75);
+    let dpr = Math.min(window.devicePixelRatio, mobile ? 1.75 : 2);
     renderer.setPixelRatio(dpr);
     renderer.setClearColor(0x000000, 1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -207,10 +242,11 @@ export function Ocean() {
     scene.add(backdrop.mesh);
     const title = createHeroTitle();
     scene.add(title.mesh);
-    const cinema = createCinema(renderer, scene, camera, Math.min(dpr, mobile ? 1.25 : 1.5));
+    const cinema = createCinema(renderer, scene, camera, dpr);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const envScene = underwaterStudio();
+    const env = pmrem.fromScene(envScene, 0.02).texture;
     scene.environment = env;
 
     const ambient = new THREE.AmbientLight(0x6f8fb8, 0.6);
@@ -285,21 +321,48 @@ export function Ocean() {
       ior: 1.31,
       roughness: 0.1,
       metalness: 0,
-      attenuationColor: new THREE.Color(0x5f7fa8),
-      attenuationDistance: 2.1,
+      attenuationColor: new THREE.Color(0xb3c8e2),
+      attenuationDistance: 4.5,
       specularIntensity: 1,
       clearcoat: 1,
       clearcoatRoughness: 0.08,
       dispersion: 0.25,
       normalMap: frost,
       normalScale: new THREE.Vector2(0.28, 0.28),
-      envMapIntensity: 1.6,
+      envMapIntensity: 3.2,
     });
     const darkIceMat = iceMat.clone();
-    darkIceMat.attenuationColor = new THREE.Color(0x1e2b40);
-    darkIceMat.attenuationDistance = 1.1;
+    darkIceMat.attenuationColor = new THREE.Color(0x4a5d78);
+    darkIceMat.attenuationDistance = 1.8;
     darkIceMat.roughness = 0.2;
-    darkIceMat.envMapIntensity = 1.2;
+    darkIceMat.envMapIntensity = 2;
+    // facet shell: per-facet key light + fresnel edges, layered additively over the glass so every face of the
+    // chunk has its own value (light / mid / dark) and the silhouette rims with light — this is what sells it as 3D
+    const shellMat = new THREE.ShaderMaterial({
+      uniforms: { uKey: { value: new THREE.Vector3(-0.4, 0.85, 0.35).normalize() } },
+      vertexShader: /* glsl */ `
+        varying vec3 vN; varying vec3 vV;
+        void main() {
+          vN = normalize(normalMatrix * normal);
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vV = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uKey; varying vec3 vN; varying vec3 vV;
+        void main() {
+          vec3 n = normalize(vN);
+          vec3 key = normalize((viewMatrix * vec4(uKey, 0.0)).xyz);
+          float lam = max(dot(n, key), 0.0);
+          float spec = pow(max(dot(reflect(-key, n), vV), 0.0), 40.0);
+          float fres = pow(1.0 - max(dot(n, vV), 0.0), 3.0);
+          vec3 c = vec3(0.55, 0.7, 0.9) * (lam * 0.16 + fres * 0.5) + vec3(1.0) * spec * 0.9;
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
     const coreMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: new THREE.Color(0xf2f6ff), emissiveIntensity: 0.38 });
     type Ice = { g: THREE.Group; spin: THREE.Vector3; baseY: number; bob: number };
     const ices: Ice[] = [];
@@ -321,7 +384,11 @@ export function Ocean() {
     ICE.forEach(([x, y, z, r, st, core], i) => {
       const grp = new THREE.Group();
       const body = new THREE.Group(); // spins as one: the ice and the cloud frozen inside it
-      body.add(new THREE.Mesh(crystalGeometry(r, 11 + i * 17, st), core ? iceMat : darkIceMat));
+      const geo = crystalGeometry(r, 11 + i * 17, st);
+      body.add(new THREE.Mesh(geo, core ? iceMat : darkIceMat));
+      const shell = new THREE.Mesh(geo, shellMat);
+      shell.renderOrder = 2;
+      body.add(shell);
       if (core) body.add(new THREE.Mesh(coreGeometry(r, 5 + i * 3, st), coreMat));
       grp.add(body);
       grp.position.set(mobile ? x * 0.55 : x, y, z);
@@ -391,9 +458,27 @@ export function Ocean() {
     };
     document.addEventListener("visibilitychange", onVis);
 
+    // adaptive resolution: if the first seconds run below ~40 fps, step the pixel ratio down once
+    let fpsFrames = 0;
+    let fpsTime = 0;
+    let adapted = false;
     const loop = () => {
       if (!visible) return;
-      const dt = Math.min(clock.getDelta(), 0.05);
+      const rawDt = clock.getDelta();
+      const dt = Math.min(rawDt, 0.05);
+      if (!adapted && clock.elapsedTime > 4) {
+        fpsFrames++;
+        fpsTime += rawDt;
+        if (fpsTime > 3) {
+          adapted = true;
+          if (fpsFrames / fpsTime < 40 && dpr > 1.25) {
+            dpr = Math.max(1.25, dpr * 0.7);
+            renderer.setPixelRatio(dpr);
+            cinema.setPixelRatio(dpr);
+            resize();
+          }
+        }
+      }
       const t = clock.elapsedTime * (reduced ? 0.2 : 1);
       // Lenis already smooths the scroll; follow it closely
       current += (progress() - current) * (1 - Math.pow(0.00002, dt));
@@ -524,6 +609,11 @@ export function Ocean() {
       });
       frost.dispose();
       env.dispose();
+      envScene.traverse((o) => {
+        const mm = o as THREE.Mesh;
+        mm.geometry?.dispose();
+        (mm.material as THREE.Material | undefined)?.dispose();
+      });
       pmrem.dispose();
       renderer.dispose();
     };

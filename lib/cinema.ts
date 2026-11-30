@@ -41,11 +41,17 @@ const CinemaShader = {
       uv = 0.5 + c * (1.0 + 0.018 * r2);
 
       // chromatic aberration, stronger at the edges, when deep, and when the shark lunges
-      float ca = (0.0012 + 0.0016 * uDeep + 0.006 * uThreat) * (0.35 + r2 * 2.2);
+      float ca = (0.0005 + 0.0008 * uDeep + 0.005 * uThreat) * (0.2 + r2 * 2.0);
       vec3 col;
       col.r = texture2D(tDiffuse, uv + c * ca).r;
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - c * ca).b;
+
+      // unsharp mask: restores micro-contrast lost to MSAA/bloom so textures read as HD
+      vec2 px = 1.0 / uRes;
+      vec3 blur = (texture2D(tDiffuse, uv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, uv - vec2(px.x, 0.0)).rgb
+                 + texture2D(tDiffuse, uv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, uv - vec2(0.0, px.y)).rgb) * 0.25;
+      col = max(col + (col - blur) * 0.55, 0.0);
 
       // grade: teal shadows, warm highlights, gentle S-curve, lifted blacks
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -64,7 +70,7 @@ const CinemaShader = {
       // film grain (luma-weighted, animated at 24 fps)
       float f = floor(uTime * 24.0);
       float g = hash(vUv * uRes + f) - 0.5;
-      col += g * (0.045 + 0.05 * uDeep) * (0.6 + 0.4 * (1.0 - l));
+      col += g * (0.016 + 0.026 * uDeep) * (0.6 + 0.4 * (1.0 - l));
 
       // 2.39:1 letterbox
       float target = 1.0 / 2.39;
@@ -79,18 +85,23 @@ const CinemaShader = {
   `,
 };
 
-export function createCinema(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, pixelRatio: number) {
+export function createCinema(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, initialPixelRatio: number) {
+  let pixelRatio = initialPixelRatio;
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, target);
   composer.setPixelRatio(pixelRatio);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.55, 0.8);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.35, 0.4, 0.86);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   const lens = new ShaderPass(CinemaShader);
   composer.addPass(lens);
 
   return {
+    setPixelRatio(pr: number) {
+      pixelRatio = pr;
+      composer.setPixelRatio(pr);
+    },
     setSize(w: number, h: number) {
       composer.setSize(w, h);
       bloom.setSize(w, h);
@@ -102,7 +113,7 @@ export function createCinema(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       lens.uniforms.uDeep.value = o.deep;
       lens.uniforms.uThreat.value = o.threat;
       lens.uniforms.uBars.value = o.bars;
-      bloom.strength = 0.42 + o.deep * 0.25;
+      bloom.strength = 0.3 + o.deep * 0.2;
       composer.render(o.dt);
     },
     dispose() {

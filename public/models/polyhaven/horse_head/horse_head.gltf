@@ -69,17 +69,17 @@
     {
       "mimeType": "image/jpeg",
       "name": "horse_head_nor_gl",
-      "uri": "textures/horse_head_nor_gl_1k.jpg"
+      "uri": "textures/horse_head_nor_gl_2k.jpg"
     },
     {
       "mimeType": "image/jpeg",
       "name": "horse_head_diff",
-      "uri": "textures/horse_head_diff_1k.jpg"
+      "uri": "textures/horse_head_diff_2k.jpg"
     },
     {
       "mimeType": "image/jpeg",
       "name": "horse_head_metal-horse_head_rough",
-      "uri": "textures/horse_head_arm_1k.jpg"
+      "uri": "textures/horse_head_arm_2k.jpg"
     }
   ],
   "accessors": [
