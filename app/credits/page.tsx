@@ -44,6 +44,13 @@ export default function CreditsPage() {
             ["Cannon 01", "cannon_01"],
             ["Namaqualand Boulder 02", "namaqualand_boulder_02"],
             ["Lambis Shell", "lambis_shell"],
+            ["Old Gas Mask", "old_gas_mask"],
+            ["Vintage Grandfather Clock 01", "vintage_grandfather_clock_01"],
+            ["Caged Hanging Light", "caged_hanging_light"],
+            ["Large Iron Gate", "large_iron_gate"],
+            ["Wheelchair 01", "wheelchair_01"],
+            ["Horse Head", "horse_head"],
+            ["Dead Tree Trunk 02", "dead_tree_trunk_02"],
           ].map(([name, id]) => (
             <li key={id}>
               <span>{name}</span>
