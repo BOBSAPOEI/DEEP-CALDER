@@ -37,6 +37,21 @@ export default function CreditsPage() {
             <span>Megalodon</span>
             <span>Animated great white shark model supplied by the site owner (author credit to be added)</span>
           </li>
+          {[
+            ["Dutch Ship Medium", "dutch_ship_medium"],
+            ["Gothic Statue", "gothic_statue"],
+            ["Marble Bust 01", "marble_bust_01"],
+            ["Cannon 01", "cannon_01"],
+            ["Namaqualand Boulder 02", "namaqualand_boulder_02"],
+            ["Lambis Shell", "lambis_shell"],
+          ].map(([name, id]) => (
+            <li key={id}>
+              <span>{name}</span>
+              <a href={`https://polyhaven.com/a/${id}`} target="_blank" rel="noreferrer">
+                Poly Haven — CC0
+              </a>
+            </li>
+          ))}
           <li>
             <span>Ice, particles, light shafts</span>
             <span>Generated in code by Calder</span>

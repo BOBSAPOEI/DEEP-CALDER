@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { createMegalodon } from "@/lib/megalodon";
+import { createSeabed } from "@/lib/seabed";
 import { abyss } from "@/lib/abyssState";
 import { WORLD, camYAt, depthAt, smooth } from "@/lib/dive";
 
@@ -281,6 +282,9 @@ export function Ocean() {
     const RZ = mobile ? 20 : 26;
     const CZ = mobile ? -21 : -31; // nearest pass ≈ 18 units from the lens: huge, but never blurry // near edge of the loop passes in front of the camera
 
+    // Poly Haven props: bust, statue, shipwreck, cannon, boulders, shell (loaded on approach)
+    const seabed = createSeabed(scene, mobile);
+
     // State
     let current = 0;
     const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
@@ -329,12 +333,15 @@ export function Ocean() {
       const p = current;
       const m = depthAt(p);
       const camY = camYAt(p);
+      // in the abyss the camera tips down a little, so the wreck on the sea floor is in frame
+      const down = smooth(-70, -150, camY) * 5.5;
       camera.position.set(mouse.x * 0.7, camY, 14);
-      camera.lookAt(mouse.x * 0.2, camY - mouse.y * 0.3, 0);
+      camera.lookAt(mouse.x * 0.2, camY - down - mouse.y * 0.3, 0);
 
       // light: sunlit near the top, dark below
       const sunny = 1 - smooth(-40, -110, camY); // 1 in the sunlight zone → 0 in the abyss
       snowMat.uniforms.uTime.value = t;
+      seabed.update(camY, t);
       for (const r of rays) {
         r.material.uniforms.uTime.value = t;
         r.material.uniforms.uOpacity.value = 0.13 * sunny;
@@ -343,7 +350,7 @@ export function Ocean() {
       }
       sun.intensity = 2.6 * Math.max(0.12, sunny);
       ambient.intensity = 0.25 + 0.45 * sunny;
-      fog.color.setRGB(0.01 * sunny + 0.002, 0.03 * sunny + 0.012 * (1 - sunny), 0.06 * sunny + 0.012 * (1 - sunny));
+      fog.color.setRGB(0.01 * sunny + 0.0006 * (1 - sunny), 0.03 * sunny + 0.0018 * (1 - sunny), 0.06 * sunny + 0.0019 * (1 - sunny));
       fog.density = 0.02 - (1 - sunny) * 0.009;
 
       // ice
@@ -361,7 +368,7 @@ export function Ocean() {
       const zoneY = Math.min(WORLD.abyssTop + 4, Math.max(WORLD.floor, camY));
       const finaleOn = camY < WORLD.abyssBottom - 1; // at the finale it dives away, out of the call to action
       const target = camY > WORLD.chaptersEnd - 20 ? WORLD.abyssTop - 45 : finaleOn ? camY - 60 : zoneY - 2;
-      sharkY += (target - sharkY) * (1 - Math.pow(0.15, dt));
+      sharkY += (target - sharkY) * (1 - Math.pow(finaleOn ? 0.01 : 0.15, dt));
       theta += dt * (0.3 + abyss.threat * 0.12) * (reduced ? 0.4 : 1);
       const sx = Math.cos(theta) * RX;
       const sz = CZ + Math.sin(theta) * RZ;
@@ -411,6 +418,7 @@ export function Ocean() {
       window.removeEventListener("pointermove", onMove);
       document.removeEventListener("visibilitychange", onVis);
       shark.dispose();
+      seabed.dispose();
       abyss.depth = 0;
       abyss.threat = 0;
       document.documentElement.style.removeProperty("--deep");
