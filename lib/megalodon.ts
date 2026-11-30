@@ -161,6 +161,13 @@ export function createMegalodon(L = 14) {
   const textures: THREE.Texture[] = [];
   const materials: THREE.Material[] = [];
   let model: THREE.Object3D | null = null;
+  let jaw: THREE.Object3D | null = null;
+  // a marker riding the skull at the centre of the teeth: the point that must meet the lens in the bite
+  const mouthMark = new THREE.Object3D();
+  // a cold red glow deep in the gullet, only visible when the jaws are open
+  const throat = new THREE.PointLight("#ff2a1a", 0, L * 0.22, 2);
+  let gape = 0; // smoothed jaw opening, 0–1
+  let tAcc = 0;
 
   // Shark as GLB (rig + swim clip + embedded textures), converted from the supplied FBX so no external
   // .tga lookups happen. Materials are upgraded in place: physical skin, then a 4K skin once it's built.
@@ -194,6 +201,13 @@ export function createMegalodon(L = 14) {
             skin = p;
             materials.push(p);
             return p;
+          }
+          if (src.name === "teeth") {
+            const s1 = src as THREE.MeshStandardMaterial;
+            s1.color = new THREE.Color("#efe6d2"); // ivory, not paper white
+            s1.roughness = 0.32;
+            s1.metalness = 0;
+            s1.envMapIntensity = 0.8;
           }
           if (src.name === "eye") {
             s0.roughness = 0.12; // not mirror-sharp: avoids specular spikes past the HDR range
@@ -234,6 +248,26 @@ export function createMegalodon(L = 14) {
       scene.position.set(-center.x * k, -center.y * k, -center.z * k);
       holder.add(scene);
       model = scene;
+      jaw = scene.getObjectByName("Jaw") ?? null;
+      const head = scene.getObjectByName("Head");
+      if (head) {
+        // the teeth geometry is in bind pose: its centre is the middle of the mouth
+        scene.updateMatrixWorld(true);
+        let teethMesh: THREE.Mesh | null = null;
+        scene.traverse((o) => {
+          const me = o as THREE.Mesh;
+          if (me.isMesh && !Array.isArray(me.material) && me.material.name === "teeth") teethMesh = me;
+        });
+        const tm = teethMesh as THREE.Mesh | null;
+        if (tm) {
+          tm.geometry.computeBoundingBox();
+          const c = tm.geometry.boundingBox!.getCenter(new THREE.Vector3()).applyMatrix4(tm.matrixWorld);
+          mouthMark.position.copy(head.worldToLocal(c));
+        }
+        head.add(mouthMark);
+        throat.position.set(-0.25, -0.1, 0); // behind the jaw hinge, inside the mouth (bone space)
+        head.add(throat);
+      }
 
       if (gltf.animations.length) {
         mixer = new THREE.AnimationMixer(scene);
@@ -243,12 +277,21 @@ export function createMegalodon(L = 14) {
     });
   });
 
-  /** speed 0–1 quickens the tail beat as the shark closes in; `bite` is kept for API compatibility. */
+  /**
+   * speed 0–1 quickens the tail beat as the shark closes in.
+   * bite 0–1 opens the jaws (1 = full gape); the jaw follows with a fast open and a near-instant snap shut.
+   */
   function update(dt: number, speed: number, bite = 0) {
-    void bite;
     if (!mixer || !action) return;
+    tAcc += dt;
     action.timeScale = 0.85 + speed * 0.9;
     mixer.update(dt);
+    // a live shark never quite closes its mouth: a slow, slightly uneven breathing gape
+    const idle = 0.05 + 0.035 * (0.5 + 0.5 * Math.sin(tAcc * 1.3)) * (0.7 + 0.3 * Math.sin(tAcc * 0.37));
+    const goal = Math.max(idle, bite);
+    gape += (goal - gape) * (1 - Math.pow(goal < gape ? 1e-13 : 0.002, dt)); // shut fast, open quick
+    if (jaw) jaw.rotateZ(-0.66 * gape); // negative Z drops the lower jaw in this rig
+    throat.intensity = Math.max(0, gape - 0.15) * 60;
   }
 
   function dispose() {
@@ -259,5 +302,11 @@ export function createMegalodon(L = 14) {
     textures.forEach((t) => t.dispose());
   }
 
-  return { root, update, dispose, ready: () => model !== null };
+  /** World position of the middle of the mouth (the centre of the teeth). */
+  function mouth(out: THREE.Vector3) {
+    root.updateMatrixWorld(true);
+    return mouthMark.parent ? mouthMark.getWorldPosition(out) : root.getWorldPosition(out);
+  }
+
+  return { root, update, mouth, dispose, ready: () => model !== null };
 }

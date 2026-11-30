@@ -312,6 +312,66 @@ export function createAbyssAudio() {
     n.start(t);
     n.stop(t + 0.8);
 
+    // the bite on the glass: a jaw-slam thud, then the pane gives in a spray of cracks
+    const slam = (at: number, gain: number) => {
+      const o = ctx.createOscillator();
+      o.frequency.setValueAtTime(160, at);
+      o.frequency.exponentialRampToValueAtTime(38, at + 0.12);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.0001, at);
+      og.gain.exponentialRampToValueAtTime(1.6 * gain, at + 0.004);
+      og.gain.exponentialRampToValueAtTime(0.0001, at + 0.25);
+      o.connect(drive(6)).connect(og).connect(scareOut);
+      o.start(at);
+      o.stop(at + 0.3);
+      // the crunch of teeth on glass
+      const c = ctx.createBufferSource();
+      c.buffer = whiteBuf;
+      const cb = ctx.createBiquadFilter();
+      cb.type = "bandpass";
+      cb.frequency.value = 1800;
+      cb.Q.value = 0.8;
+      const cg = ctx.createGain();
+      cg.gain.setValueAtTime(0.0001, at);
+      cg.gain.exponentialRampToValueAtTime(0.9 * gain, at + 0.003);
+      cg.gain.exponentialRampToValueAtTime(0.0001, at + 0.09);
+      c.connect(cb).connect(cg).connect(scareOut);
+      c.start(at);
+      c.stop(at + 0.12);
+    };
+    slam(t + 0.14, 1); // the jaws slam shut on the glass
+    slam(t + 0.52, 0.7); // the second chomp
+    // glass cracking: a burst of tiny bright ticks spreading out over half a second, with a ringing pane
+    for (let i = 0; i < 34; i++) {
+      const at = t + 0.01 + Math.pow(Math.random(), 1.8) * 0.6;
+      const c = ctx.createBufferSource();
+      c.buffer = whiteBuf;
+      const hp2 = ctx.createBiquadFilter();
+      hp2.type = "highpass";
+      hp2.frequency.value = 3000 + Math.random() * 5000;
+      const g = ctx.createGain();
+      const v = 0.25 + Math.random() * 0.45;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(v, at + 0.001);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.015 + Math.random() * 0.03);
+      c.connect(hp2).connect(g).connect(scareOut);
+      g.connect(reverb);
+      c.start(at);
+      c.stop(at + 0.06);
+    }
+    for (const f of [2630, 3910, 5270]) {
+      const o = ctx.createOscillator();
+      o.frequency.value = f * (0.97 + Math.random() * 0.06);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.05, t + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+      o.connect(g).connect(scareOut);
+      g.connect(reverb);
+      o.start(t);
+      o.stop(t + 1.5);
+    }
+
     // the heart races after the hit
     for (let i = 0; i < 8; i++) {
       thump(t + 0.9 + i * 0.36, 1);

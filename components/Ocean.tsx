@@ -447,7 +447,10 @@ export function Ocean() {
     // ?slowscare plays the jump scare in slow motion (for reviewing it frame by frame)
     const slowScare = Number(new URLSearchParams(window.location.search).get("slowscare")) || 1;
     let flash = 0;
+    let crackV = 0; // cracked-glass strength after the bite
+    let crackHold = 0; // seconds the crack stays at full strength before it starts to fade
     const lastShark = new THREE.Vector3();
+    const mouthW = new THREE.Vector3();
     const fwd = new THREE.Vector3();
     const ahead = new THREE.Vector3();
     const RX = mobile ? 14 : 24;
@@ -641,6 +644,11 @@ export function Ocean() {
       }
       let hush = 0;
       let lunge = 0;
+      let bite = Math.min(1, spook) * 0.55; // touched, it bares its teeth
+      let centre = 0; // how strongly the mouth is pinned to the lens axis
+      let joltX = 0;
+      let joltY = 0;
+      let mouthD = 0; // distance of the mouth from the lens while it is pinned
       if (scare.state === "run") {
         const T = (clock.elapsedTime - scare.t0) * slowScare;
         // the attack runs along the camera's line of sight, so it comes dead centre of frame
@@ -650,40 +658,65 @@ export function Ocean() {
           sy = camera.position.y + fwd.y * d + oy;
           sz = camera.position.z + fwd.z * d;
         };
-        const NEAR = SHARK_L * 0.62; // snout just short of the lens
+        const NEAR = SHARK_L * 0.56; // snout right on the glass
+        const LIFT = 0; // the mouth is re-centred on the lens axis after the swim pose is applied
+        const MD = SHARK_L * 0.4; // at the bite the gaping mouth fills the frame, teeth on the glass
+        const HIT = 1.85;
         if (T < 0.95) {
           // blackout: everything goes quiet and dark; the shark waits far out in front
           hush = Math.min(1, T / 0.25);
           at(90);
-        } else if (T < 1.6) {
-          // the rush: out of the black, accelerating straight down the lens; the room stays dark,
-          // only the shark's own cold light shows its snout and teeth coming
-          const k = Math.pow((T - 0.95) / 0.65, 1.7);
-          at(90 + (NEAR - 90) * k, 0.6 * k, -0.8 * k);
+        } else if (T < HIT) {
+          // the rush: out of the black, accelerating straight down the lens, jaws dropping open
+          const k = Math.pow((T - 0.95) / (HIT - 0.95), 1.8);
+          at(90 + (NEAR - 90) * k, 0, LIFT * k);
           lunge = k;
-          hush = scare.fired ? 0 : 1;
-          if (!scare.fired && k > 0.82) {
+          hush = 1;
+          bite = THREE.MathUtils.smoothstep(k, 0.08, 0.5);
+          centre = 1;
+          mouthD = 90 + (MD - 90) * k;
+        } else if (T < 2.6) {
+          // the bite: the jaws slam shut on the lens and the glass gives; it thrashes, chomps again
+          if (!scare.fired) {
             scare.fired = true;
             abyss.scare++;
             flash = 1;
+            cinema.crack();
+            crackV = 1;
+            crackHold = 2.2;
           }
-        } else if (T < 2.7) {
-          // peel away up and to the left, past the camera, back into the dark
-          const k = (T - 1.6) / 1.1;
+          const u = T - HIT;
+          const thrash = Math.sin(u * 38) * Math.exp(-u * 3) * SHARK_L * 0.025;
+          at(NEAR - 0.6 * Math.exp(-u * 10), 0, LIFT);
+          centre = 1;
+          mouthD = MD - SHARK_L * 0.05 * Math.exp(-u * 8); // the impact shoves it into the glass
+          joltX = thrash;
+          joltY = thrash * 0.4;
+          lunge = 1;
+          // teeth hit the glass wide open, then the jaws slam shut; a second gape and chomp
+          bite = u < 0.14 ? 1 : u > 0.34 && u < 0.52 ? 0.7 : 0;
+          if (u > 0.52 && u - dt * slowScare <= 0.52) flash = Math.max(flash, 0.55);
+        } else if (T < 3.7) {
+          // let go and peel away up and to the left, past the camera, back into the dark
+          const k = (T - 2.6) / 1.1;
           const e = 1 - Math.pow(1 - k, 2);
-          at(NEAR + 4 * e, (-RX - 0.6) * e, -0.8 + 9 * e);
+          at(NEAR + 4 * e, (-RX - 0.6) * e, LIFT + 9 * e);
           lunge = 1 - e;
+          centre = 1 - e;
+          mouthD = MD + 4 * e;
         } else {
           scare.state = "cool";
           theta = Math.PI; // rejoin the orbit where the scare left it
           document.documentElement.dataset.scare = "done";
         }
       }
+      if (crackHold > 0) crackHold -= dt;
+      else crackV = Math.max(0, crackV - dt * 0.45);
       abyss.hush = hush;
 
       shark.root.position.set(sx, sy, sz);
       shark.root.visible = !(finaleOn && scare.state !== "run");
-      if (scare.state === "run" && (clock.elapsedTime - scare.t0) * slowScare < 1.6) {
+      if (scare.state === "run" && (clock.elapsedTime - scare.t0) * slowScare < 2.6) {
         shark.root.lookAt(camera.position); // jaws first
       } else if (scare.state === "run") {
         ahead.set(sx - lastShark.x, sy - lastShark.y, sz - lastShark.z);
@@ -697,7 +730,25 @@ export function Ocean() {
       const dist = shark.root.position.distanceTo(camera.position);
       const threat = Math.max(lunge, THREE.MathUtils.clamp(1 - (dist - SHARK_L * 0.45) / (SHARK_L * 0.9), 0, 1));
       flash = Math.max(0, flash - dt * 1.8);
-      shark.update(dt, Math.max(threat, spook));
+      shark.update(dt, Math.max(threat, spook), bite);
+      if (centre > 0) {
+        // keep the mouth itself dead centre on the lens axis (the body's bounding-box centre drifts with the swim)
+        // a few passes: aim at the lens, measure where the mouth landed, move the body to put it on the axis
+        for (let pass = 0; pass < 3; pass++) {
+          if (centre > 0.5) {
+            shark.root.lookAt(camera.position);
+            shark.root.rotateX(-0.28); // the rig carries its head pitched down: lift the snout so the gape faces the lens
+          }
+          shark.mouth(mouthW);
+          mouthW.sub(camera.position);
+          const along = mouthW.dot(fwd);
+          mouthW.addScaledVector(fwd, -along);
+          shark.root.position.addScaledVector(mouthW, -centre);
+          shark.root.position.addScaledVector(fwd, (mouthD - along) * centre);
+        }
+        shark.root.position.x += joltX;
+        shark.root.position.y += joltY;
+      }
       abyss.depth = Math.min(1, m / 4800);
       abyss.threat = threat;
 
@@ -706,9 +757,9 @@ export function Ocean() {
       deep.position.set(-6, camY + 20, 10);
       deep.target.position.set(0, camY, -10);
       // in the rush the light rides just in front of the snout, so the face is what you see
-      if (lunge > 0 && scare.state === "run") sharkLight.position.copy(camera.position).addScaledVector(fwd, 2).add(new THREE.Vector3(0, 3, 0));
+      if (lunge > 0 && scare.state === "run") sharkLight.position.copy(camera.position).addScaledVector(fwd, 1).add(new THREE.Vector3(0, 5, 0));
       else sharkLight.position.set(sx, sy + SHARK_L * 0.35, sz + 6);
-      sharkLight.intensity = scare.state === "run" && lunge > 0 ? 220 : (1 - sunny) * 42 * lit;
+      sharkLight.intensity = scare.state === "run" && lunge > 0 ? 220 - 140 * lunge * lunge : (1 - sunny) * 42 * lit; // dims as it closes so the skin never blows out
       sharkLight.distance = scare.state === "run" ? 140 : 45; // a headlamp that reaches the shark as it comes out of the dark
       torch.position.copy(camera.position);
       torch.intensity = ((1 - sunny) * 14 * (1 - threat * 0.4)) * lit + lunge * 30;
@@ -723,7 +774,7 @@ export function Ocean() {
         camera.updateProjectionMatrix();
       }
       if ((threat > 0.5 || flash > 0) && !reduced) {
-        const k = Math.max((threat - 0.5) * 0.2, flash * 1.1);
+        const k = Math.max((threat - 0.5) * 0.2, flash * 1.4);
         camera.position.x += n1(t * 23.0) * k;
         camera.position.y += n1(t * 19.0 + 5.0) * k;
       }
@@ -736,7 +787,7 @@ export function Ocean() {
       // letterbox bars come down for the plunge and the abyss, lift for the finale
       // depth of field focuses on the megalodon when it's near, otherwise on the scene plane
       const focus = threat > 0.05 ? shark.root.position.distanceTo(camera.position) : camera.position.z;
-      cinema.render({ time: t, deep: 1 - sunny, threat, dt, flash, focus });
+      cinema.render({ time: t, deep: 1 - sunny, threat, dt, flash, focus, crack: crackV });
       raf = requestAnimationFrame(loop);
     };
     loop();
