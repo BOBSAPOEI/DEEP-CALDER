@@ -35,7 +35,7 @@ export function WorkGrid() {
           </span>
         </div>
         <p className="wk-intro" data-reveal>
-          Every project is a world of its own, built to be remembered: real-time 3D, motion and sound, made by hand for one brand at a time.
+          Each project is its own dive — a single scene with its own light, pressure and pace, built by hand for one brand at a time.
         </p>
         <p className="sr-only" aria-live="polite">
           {visible.length} projects
@@ -80,7 +80,7 @@ export function WorkGrid() {
                 <p className="wk-t6">{p.tagline}</p>
               </div>
               <div className="wk-si">
-                <Image src={`/work/${p.slug}/cover.webp`} alt="" fill sizes="(max-width: 768px) 100vw, 50vw" />
+                <Image src={`/work/${p.slug}.jpg`} alt="" fill sizes="(max-width: 768px) 100vw, 50vw" />
                 <span className="wk-sit" aria-hidden="true">
                   {p.name}
                 </span>
@@ -99,7 +99,7 @@ export function WorkGrid() {
           {subs.map((p) => (
             <article key={p.slug} className={`wk-it wk-ss ${match(p.tags) ? "" : "is-off"}`} data-reveal style={{ "--bg": p.bg } as React.CSSProperties}>
               <div className="wk-sim">
-                <Image src={`/work/${p.slug}/cover.webp`} alt="" fill sizes="240px" />
+                <Image src={`/work/${p.slug}.jpg`} alt="" fill sizes="240px" />
               </div>
               <div className="wk-sco">
                 <div className="wk-sh2">
@@ -117,9 +117,9 @@ export function WorkGrid() {
       </div>
 
       <section className="wk-end" aria-label="Start your project">
-        <p className="wk-k">Work · 800 m · Twilight zone</p>
+        <p className="wk-k">Work · concept dives · 2026</p>
         <p className="wk-q" data-reveal>
-          Have something worth the dive?
+          Ready to go deeper?
         </p>
         <button type="button" className="wk-go" onClick={openContact}>
           Start your project <span aria-hidden="true">↓</span> 4,800 m

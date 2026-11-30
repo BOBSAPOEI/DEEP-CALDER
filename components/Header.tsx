@@ -72,7 +72,7 @@ export function Header() {
         </div>
 
         <button type="button" className="capsule" onClick={onCapsule}>
-          <span className="capsule-long">{atEnd ? "Your project starts here →" : "Your project starts at 4,800 m ↓"}</span>
+          <span className="capsule-long">{atEnd ? "Start your project →" : "Descend to 4,800 m ↓"}</span>
           <span className="capsule-short">{atEnd ? "Start your project →" : "Dive to 4,800 m ↓"}</span>
           <i className="capsule-bar" style={{ transform: `scaleX(${home ? p : 1})` }} />
         </button>

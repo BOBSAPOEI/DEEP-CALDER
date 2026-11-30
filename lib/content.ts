@@ -9,42 +9,43 @@ export const SITE = {
 };
 
 export const HERO = {
-  kicker: "Immersive web studio",
-  line: "We build worlds people remember.",
+  kicker: "Deep-sea web studio",
+  line: "We make websites you sink into.",
 };
 
+/* Original copy for Calder. Edit freely — the dive timeline only cares about the structure (3 chapters × 3 lines). */
 export const CHAPTERS = [
   {
-    title: "origin",
-    subtitle: "an immersive web studio",
-    phrases: ["Design and code, under one roof.", "No templates. No handoffs.", "Small by choice."],
-    teasers: ["who we are", "how we work", "why so few"],
+    title: "surface",
+    subtitle: "where every dive begins",
+    phrases: ["One small crew, start to finish.", "We sketch it, then we ship it.", "Few clients. Full attention."],
+    teasers: ["who we are", "how we work", "why it matters"],
     long: [
-      "Calder is an immersive web studio. We design and build websites that use 3D, motion and light the way film uses a camera — to make people feel something before they read a word.",
-      "Art direction and engineering share the same table, from the first sketch to the last frame. Nothing gets lost in a handoff, because there isn't one.",
-      "We take on a small number of brands each year. Not a production line — a studio that knows your project by heart and answers for every detail.",
+      "Calder is a small studio that builds immersive websites — real-time 3D, motion and sound, shaped into one continuous scene instead of a stack of sections.",
+      "The people who draw the first frame are the people who write the last line of code. No relay race, no lost intent between design and build.",
+      "We keep our calendar short on purpose, so every project gets the same crew from kick-off to launch and nobody learns your brand second-hand.",
     ],
   },
   {
-    title: "craft",
-    subtitle: "worlds, not pages",
-    phrases: ["Real-time 3D and cinematic motion.", "Every effect earns its place.", "Fluid on every screen."],
-    teasers: ["what we build", "our one rule", "built to run"],
+    title: "pressure",
+    subtitle: "detail that holds at depth",
+    phrases: ["Built in WebGL, tuned by hand.", "Nothing moves without a reason.", "Smooth on a phone, sharp on a 5K."],
+    teasers: ["what we build", "our rule", "performance"],
     long: [
-      "We build websites as places to be entered, not pages to be scanned — one scene, one story, designed around what makes your brand yours.",
-      "WebGL, 3D, cinematic scroll and motion design, composed with an editor's restraint. If an effect doesn't serve the story, it doesn't ship.",
-      "Spectacle that stutters is noise. Every experience is engineered to run smoothly on a phone as well as a studio monitor, with SEO and accessibility built in from day one.",
+      "Scenes, creatures, light and particles — rendered live in the browser and directed like a short film, around the one thing your brand should make people feel.",
+      "Motion is a tool, not decoration. Every effect has to earn its frame time, or it is cut before launch.",
+      "We profile on mid-range phones as seriously as on studio screens, and ship with SEO, accessibility and fast first paint already in place.",
     ],
   },
   {
-    title: "presence",
-    subtitle: "felt first, then chosen",
-    phrases: ["Your brand, at its true level.", "Visited once. Remembered.", "It starts with a conversation."],
-    teasers: ["the gap we close", "why it works", "how to start"],
+    title: "descent",
+    subtitle: "the part people remember",
+    phrases: ["First impressions, made physical.", "A visit that follows them home.", "Start with a message."],
+    teasers: ["what changes", "why it works", "how to begin"],
     long: [
-      "Premium brands lose value in the gap between what they sell and how they appear online. We close that gap, so the first visit feels like the product itself.",
-      "People forget pages. They remember places. An immersive site turns a visit into something clients describe to others — and that is where preference begins.",
-      "If your brand deserves more than a template, tell us what you're building. We reply personally, and every project begins with a conversation, not a quote.",
+      "A great product deserves a first visit that feels like holding it. We design the moment someone arrives as carefully as the product itself.",
+      "Pages are skimmed and forgotten. Places are remembered and retold — and being retold is how a brand gets chosen.",
+      "Tell us what you are making and what you want people to feel. We answer every message ourselves, usually within two working days.",
     ],
   },
 ];
@@ -65,6 +66,7 @@ export const FILTERS: { id: Filter; label: string; color: string }[] = [
   { id: "shop", label: "E-commerce", color: "#f0a6b3" },
 ];
 
+/* Sample projects (concept work) — replace with real case studies. Photos: Unsplash License, see /credits. */
 export const PROJECTS: {
   slug: string;
   name: string;
@@ -75,10 +77,10 @@ export const PROJECTS: {
   bg: string;
   featured: boolean;
 }[] = [
-  { slug: "pliego", name: "Pliego", tagline: "Sculptural vessels, hand-folded in Madrid", type: "E-commerce / Immersive web", tags: ["shop", "web"], year: 2026, bg: "#4a4f3a", featured: true },
-  { slug: "toka", name: "TŌKA", tagline: "Omakase in four European cities", type: "Website", tags: ["site"], year: 2026, bg: "#3a1a15", featured: true },
-  { slug: "olene", name: "OLENE", tagline: "Base meets Colour.", type: "E-commerce / Immersive web", tags: ["shop", "web"], year: 2026, bg: "#33244e", featured: true },
-  { slug: "almara", name: "Almara", tagline: "Six private villas on Ibiza's west coast", type: "Website / Immersive web", tags: ["site", "web"], year: 2026, bg: "#663f1a", featured: true },
-  { slug: "aplomo", name: "APLOMO", tagline: "We raise cities, plumb.", type: "Website", tags: ["site"], year: 2026, bg: "#5e5a54", featured: false },
-  { slug: "maison-isole", name: "Maison Isolé", tagline: "Cold sculpts. Light restores.", type: "Website", tags: ["site"], year: 2026, bg: "#b5382a", featured: false },
+  { slug: "abyssal-atlas", name: "Abyssal Atlas", tagline: "An interactive map of the deep ocean", type: "Immersive web", tags: ["web"], year: 2026, bg: "#0e2233", featured: true },
+  { slug: "medusa", name: "Medusa", tagline: "Bioluminescent skincare, lit from within", type: "E-commerce / Immersive web", tags: ["shop", "web"], year: 2026, bg: "#123a5c", featured: true },
+  { slug: "black-tide", name: "Black Tide", tagline: "A night-diving school on the Atlantic coast", type: "Website", tags: ["site"], year: 2026, bg: "#151a24", featured: true },
+  { slug: "halcyon", name: "Halcyon", tagline: "Freediving gear for the quiet below", type: "E-commerce", tags: ["shop", "site"], year: 2026, bg: "#0b2a33", featured: true },
+  { slug: "riftline", name: "Riftline", tagline: "A label for slow, heavy music", type: "Website", tags: ["site"], year: 2026, bg: "#1b2030", featured: false },
+  { slug: "undertow", name: "Undertow", tagline: "A documentary series about the deep", type: "Immersive web", tags: ["web"], year: 2026, bg: "#0f3b3a", featured: false },
 ];

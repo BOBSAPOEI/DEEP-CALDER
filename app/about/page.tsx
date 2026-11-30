@@ -5,24 +5,18 @@ import { AboutReveal, AboutCta } from "./AboutClient";
 
 export const metadata: Metadata = {
   title: "About — Calder",
-  description: "We’re a small studio building websites that feel like places.",
+  description: "Calder is a small studio building immersive websites that feel like a dive.",
 };
 
 const col = (c: string, cm?: string) => ({ "--c": c, ...(cm ? { "--cm": cm } : {}) }) as React.CSSProperties;
 
+/* Photos: Unsplash License (see /credits). Replace with your own studio photography when you have it. */
 export default function AboutPage() {
   return (
     <div className="page page-about">
       <AboutReveal />
       <section className="ab-hero" aria-labelledby="about-title">
-        <Image
-          src="/about/about-00-hero.webp"
-          alt="The studio: a long stone counter, rows of desks and tall windows onto the street, in late-afternoon sun"
-          fill
-          priority
-          sizes="100vw"
-          className="ab-hero-img"
-        />
+        <Image src="/about/hero.jpg" alt="A dark sea under a heavy violet sky" fill priority sizes="100vw" className="ab-hero-img" />
         <div className="ab-shade" />
         <div className="ab-hbody">
           <div className="ab-g ab-hrow">
@@ -30,14 +24,14 @@ export default function AboutPage() {
               Studio
             </p>
             <p className="ab-tl" style={col("6/11")} data-reveal>
-              We build websites that feel like a place you visit, not a page you scroll: light, depth and motion, made by hand.
+              We build websites you don&apos;t read so much as sink into: depth, darkness, light and sound, made by hand.
             </p>
             <p className="ab-t ab-exp" style={col("11/13")}>
-              <a href="#ab-statement">Explore ↓</a>
+              <a href="#ab-statement">Dive ↓</a>
             </p>
           </div>
           <h1 className="ab-hh" id="about-title">
-            <span className="sr-only">About Us</span>
+            <span className="sr-only">About Calder</span>
             <span aria-hidden="true">About</span>
             <span aria-hidden="true">Us</span>
           </h1>
@@ -46,7 +40,7 @@ export default function AboutPage() {
 
       <section className="ab-g ab-st" id="ab-statement">
         <p className="ab-th" style={col("1/11")} data-reveal>
-          We’re a small studio building websites that feel like places.
+          Calder is a small studio for brands that would rather be remembered than merely visited.
         </p>
       </section>
 
@@ -55,19 +49,19 @@ export default function AboutPage() {
           01
         </p>
         <h2 className="ab-t" style={col("3/5", "2/-1")} id="ab-origins">
-          Company origins
+          Where we come from
         </h2>
         <p className="ab-t" style={col("7/10")} data-reveal>
-          Calder was founded on one conviction: a website can be somewhere you go, not just something you read. We started building sites the way films are made, from a single image of how they should feel, followed all the way down. That idea is still the first thing we bring to every project.
+          Calder started with a simple frustration: the web had become flat. Every site looked like the last one, and nobody remembered any of them an hour later. We wanted to make places again — scenes with depth you could fall into.
         </p>
         <p className="ab-t" style={col("10/13")} data-reveal>
-          Calder designs and builds immersive websites for brands that want a first visit to be remembered. We design and code every frame ourselves: real-time 3D, motion and sound. We take on only a few projects a year, so each one gets the whole studio, from the first sketch to the last transition.
+          Today we design and develop immersive websites end to end: art direction, real-time 3D, motion, sound and the code that holds it all together. We take on a handful of projects a year so each one gets the whole crew.
         </p>
         <p className="ab-ts ab-cap" style={col("5/7")}>
-          <b>Calder</b> — immersive web studio
+          <b>Calder</b> — deep-sea web studio
         </p>
         <div className="ab-fr" style={{ ...col("7/13"), aspectRatio: "3/2" }} data-reveal>
-          <Image src="/about/about-01-origins.webp" alt="A desk by a tall window, with a desktop computer, a laptop and two cups of coffee in the sun" fill sizes="(max-width: 640px) 100vw, 50vw" />
+          <Image src="/about/origins.jpg" alt="A dark desk with a keyboard, notebook and devices" fill sizes="(max-width: 640px) 100vw, 50vw" />
         </div>
       </section>
 
@@ -77,28 +71,28 @@ export default function AboutPage() {
           02
         </p>
         <h2 className="ab-t" style={col("3/7", "2/-1")} id="ab-mission">
-          Mission
+          What we&apos;re after
         </h2>
         <p className="ab-th" style={col("7/13")} data-reveal>
-          Making the web feel like a place again
+          Websites with gravity
         </p>
         <div className="ab-fr" style={{ ...col("7/13"), aspectRatio: "3/2" }} data-reveal>
-          <Image src="/about/about-02-mission.webp" alt="A hand on a keyboard at a stone desk, a monitor and a cup of coffee beside an open window" fill sizes="(max-width: 640px) 100vw, 50vw" />
+          <Image src="/about/mission.jpg" alt="A keyboard, a mug and a hand on a mouse, in black and white" fill sizes="(max-width: 640px) 100vw, 50vw" />
         </div>
         <p className="ab-tl" style={col("7/13")} data-reveal>
-          Our mission is clear: to build websites people remember. It starts with a feeling, and every decision answers to it: the type, the light, the pace of a scroll, the last transition. A site has to do more than look right. It has to draw you in, hold you there, and stay with you after you leave.
+          We want the first second on your site to feel like slipping under the surface: the noise drops away and something pulls you deeper. Every choice — type, light, sound, the speed of a scroll — serves that pull.
         </p>
         <p className="ab-tl" style={col("7/13")} data-reveal>
-          We tell each story through type and light, pace and depth, and we care about the frame rate as much as the colour. A site isn’t finished when it looks right, but when it feels right.
+          We obsess over frame rate as much as colour, because a scene that stutters breaks the spell. It isn&apos;t done when it looks good in a screenshot; it&apos;s done when it feels right in your hand.
         </p>
       </section>
 
       <section className="ab-team" aria-labelledby="ab-team">
         <h2 className="ab-team-t" id="ab-team" data-reveal>
-          The Calder creative team
+          The crew behind Calder
         </h2>
         <div className="ab-fm" data-reveal>
-          <Image src="/about/about-03-team.webp" alt="The team at work in the studio: one leaning back in a chair, one at a monitor, one perched on a desk with a coffee" fill sizes="100vw" />
+          <Image src="/about/team.jpg" alt="People at work in a bright, open café-style space" fill sizes="100vw" />
         </div>
         <div className="ab-g ab-tm">
           <ul className="ab-t ab-names" style={col("4/8")} aria-label="The team">
@@ -106,13 +100,13 @@ export default function AboutPage() {
           </ul>
           <div className="ab-cols" style={col("8/11")}>
             <p className="ab-t" data-reveal>
-              Each of us brings a different craft to the same table: design, real-time 3D, motion, sound and code. Working as one small team, we share every decision, so an idea never gets lost between departments.
+              Designers, 3D artists, sound designers and developers working as one small crew. Decisions are made at one table, so the idea you signed off is the idea that ships.
             </p>
             <p className="ab-t" data-reveal>
-              We are driven by questions. How does light move under water? Why does one scroll feel heavy and another weightless? What makes someone stay on a page a little longer? Our curiosity about how things work, and how people feel them, leads us to research every project in depth.
+              We are curious about how things feel: how light scatters in deep water, why one scroll feels heavy and another weightless, what makes someone stay a moment longer. Every project starts with that kind of research.
             </p>
             <p className="ab-t" data-reveal>
-              Our first question is always the same: what should a visitor feel in the first second? Everything else follows from the answer.
+              And every project starts with the same question: what should someone feel in the first second? The rest follows.
             </p>
           </div>
         </div>
@@ -120,18 +114,18 @@ export default function AboutPage() {
 
       <section className="ab-g ab-cls">
         <h2 className="ab-th" style={col("1/7")} data-reveal>
-          We’re a small studio building websites that feel like places.
+          Bring us something worth diving for.
         </h2>
         <div className="ab-fr ab-tall" style={{ ...col("8/13"), aspectRatio: "573/836" }} data-reveal>
-          <Image src="/about/about-04-entrance.webp" alt="The studio's entrance: a stone step and an open glass door onto the bright room beyond" fill sizes="(max-width: 640px) 100vw, 42vw" />
+          <Image src="/about/entrance.jpg" alt="A long, symmetrical corridor leading into the distance" fill sizes="(max-width: 640px) 100vw, 42vw" />
         </div>
         <div className="ab-clb" style={col("1/8")}>
           <p className="ab-t" data-reveal>
-            Tell us what your site should make people feel. We’ll take it from there: the story, the light, the motion, frame by frame, until it’s somewhere people want to stay.
+            Tell us what you&apos;re making and how it should feel. We&apos;ll design the descent — the story, the light, the sound — until it&apos;s a place people don&apos;t want to leave.
           </p>
           <p className="ab-t">
             <Link className="ab-lk" href="/work">
-              Selected work →
+              Concept work →
             </Link>
           </p>
         </div>

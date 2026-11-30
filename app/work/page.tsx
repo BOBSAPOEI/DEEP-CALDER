@@ -3,7 +3,7 @@ import { WorkGrid } from "./WorkGrid";
 
 export const metadata: Metadata = {
   title: "Work — Calder",
-  description: "Every project is a world of its own: real-time 3D, motion and sound, made by hand for one brand at a time.",
+  description: "Concept dives by Calder: immersive websites with real-time 3D, motion and sound.",
 };
 
 export default function WorkPage() {

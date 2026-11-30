@@ -1851,3 +1851,48 @@ html.lenis body {
     animation: none;
   }
 }
+
+/* ── Credits ────────────────────────────────────────────────────────────── */
+.page-credits {
+  padding-bottom: 18vh;
+  max-width: 1100px;
+}
+.cr-block {
+  margin-top: 64px;
+}
+.cr-block h2 {
+  font-family: var(--f-mono);
+  font-weight: 400;
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--mist);
+  margin-bottom: 14px;
+}
+.cr-note {
+  color: var(--text-2);
+  margin-bottom: 14px;
+  font-size: 15px;
+}
+.cr-block ul {
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.cr-block li {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) 2fr;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14.5px;
+  color: var(--text-2);
+}
+.cr-block li > :first-child {
+  color: var(--text);
+}
+.cr-block a {
+  color: var(--text-2);
+}
+.cr-block a:hover {
+  color: var(--ice);
+}

@@ -13,7 +13,7 @@ const mono = Geist_Mono({ variable: "--font-mono", subsets: ["latin"], weight: [
 export const metadata: Metadata = {
   title: "Calder — Immersive web studio",
   description:
-    "Immersive websites with 3D, motion and sound, for premium brands that want to be remembered. Studio working worldwide. Start your project.",
+    "Calder builds immersive websites with real-time 3D, motion and sound — scroll-driven dives people remember.",
 };
 
 export const viewport: Viewport = {

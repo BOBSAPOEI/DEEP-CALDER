@@ -10,20 +10,20 @@ import { Scramble } from "./Scramble";
 
 const MANIFESTO: { cls: string; text: string; tag?: "h3" }[][] = [
   [
-    { cls: "mf-lead", text: "few projects. full presence." },
-    { cls: "mf-lead mf-soft", text: "crafted to be felt." },
+    { cls: "mf-lead", text: "it's quiet down here." },
+    { cls: "mf-lead mf-soft", text: "that's when people pay attention." },
   ],
   [
-    { cls: "mf-lead", text: "most websites are forgotten before they're closed.", tag: "h3" },
-    { cls: "mf-small", text: "Functional is the baseline, not the achievement. A site that merely works gets judged in seconds and left without a trace." },
+    { cls: "mf-lead", text: "the internet is shallow water.", tag: "h3" },
+    { cls: "mf-small", text: "Most sites are skimmed from the surface and forgotten by the next tab. Nothing pulls you under, so nothing stays." },
   ],
   [
-    { cls: "mf-small", text: "We build the kind people remember — immersive experiences where motion, depth and light make your brand felt, not just seen." },
-    { cls: "mf-lead mf-soft", text: "because attention is rented, but memory is owned." },
+    { cls: "mf-small", text: "We build the deep end — scenes with weight, light and sound, where scrolling feels like sinking and every detail is waiting in the dark." },
+    { cls: "mf-lead mf-soft", text: "something is always watching from below." },
   ],
   [
-    { cls: "mf-lead", text: "presence is the difference" },
-    { cls: "mf-lead", text: "between visited and remembered." },
+    { cls: "mf-lead", text: "you came this far." },
+    { cls: "mf-lead", text: "let's build what lives down here." },
   ],
 ];
 
@@ -217,7 +217,7 @@ export function HomeStory() {
             </a>
           </li>
         </ul>
-        <p className="finale-k">You made it to 4,800 m.</p>
+        <p className="finale-k">4,800 m. Nobody comes this deep by accident.</p>
         <button type="button" className="finale-cta" onClick={openContact}>
           Start your project <span aria-hidden="true">→</span>
         </button>
@@ -226,7 +226,7 @@ export function HomeStory() {
           {SITE.legal.map((l) => (
             <span key={l}>
               {" · "}
-              <a href="#">{l}</a>
+              <a href={l === "Credits" ? "/credits" : "#"}>{l}</a>
             </span>
           ))}
         </footer>

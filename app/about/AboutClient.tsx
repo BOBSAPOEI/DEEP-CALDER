@@ -12,7 +12,7 @@ export function AboutCta() {
   const { openContact } = useSite();
   return (
     <div className="wk-foot">
-      <p>Have something worth the dive?</p>
+      <p>Ready to go deeper?</p>
       <button type="button" className="wk-cta" onClick={openContact}>
         Start your project ↓ 4,800 m
       </button>
