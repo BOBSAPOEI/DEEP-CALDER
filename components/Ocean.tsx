@@ -1,0 +1,780 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import * as THREE from "three";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { createMegalodon } from "@/lib/megalodon";
+import { createSeabed, SEABED_Y } from "@/lib/seabed";
+import { createTitanic } from "@/lib/titanic";
+import { createInteraction } from "@/lib/interact";
+import { createBackdrop, createCinema } from "@/lib/cinema";
+import { abyss } from "@/lib/abyssState";
+import { WORLD, camYAt, depthAt, smooth } from "@/lib/dive";
+
+/**
+ * The dive: a fixed WebGL layer driven by the dive timeline (lib/dive.ts).
+ *  - sunlight zone: sun shafts, navy water, big ice crystals with a glowing core drifting past
+ *  - the plunge to the abyss: water turns black, marine snow turns bioluminescent
+ *  - abyss: the megalodon circles the camera and sweeps close past it
+ */
+const COLUMN = 200; // world units of marine snow below the surface
+
+const SEA = [
+  { at: 0, top: [0x12, 0x20, 0x3a], bot: [0x05, 0x0b, 0x18] },
+  { at: 180, top: [0x0b, 0x15, 0x29], bot: [0x03, 0x07, 0x10] },
+  { at: 1500, top: [0x03, 0x08, 0x0a], bot: [0x01, 0x03, 0x04] },
+  { at: 4800, top: [0x02, 0x06, 0x06], bot: [0x00, 0x01, 0x01] },
+];
+function seaAt(m: number) {
+  let i = 0;
+  while (i < SEA.length - 2 && m > SEA[i + 1].at) i++;
+  const a = SEA[i];
+  const b = SEA[i + 1];
+  const t = Math.min(1, Math.max(0, (m - a.at) / (b.at - a.at)));
+  const mix = (x: number[], y: number[]) => `rgb(${x.map((v, k) => Math.round(v + (y[k] - v) * t)).join(",")})`;
+  return [mix(a.top, b.top), mix(a.bot, b.bot)];
+}
+
+const snowVert = /* glsl */ `
+  uniform float uTime;
+  uniform float uPixel;
+  uniform vec2 uPointer;
+  uniform float uAspect;
+  attribute float aSize;
+  attribute float aSeed;
+  varying float vAlpha;
+  varying float vDeep;
+  varying float vSeed;
+  varying float vSoft;
+  void main() {
+    vSeed = aSeed;
+    vec3 p = position;
+    p.x += sin(uTime * 0.15 + aSeed * 6.28) * 0.6;
+    p.y -= mod(uTime * (0.05 + aSeed * 0.12), 4.0);
+    p.z += cos(uTime * 0.12 + aSeed * 3.1) * 0.4;
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    // marine snow drifts out of the pointer's way
+    vec2 sp = gl_Position.xy / gl_Position.w;
+    vec2 dd = (sp - uPointer) * vec2(uAspect, 1.0);
+    float push = exp(-dot(dd, dd) * 28.0) * 0.07;
+    gl_Position.xy += normalize(dd + 1e-5) / vec2(uAspect, 1.0) * push * gl_Position.w;
+    gl_PointSize = aSize * uPixel * (24.0 / -mv.z);
+    vAlpha = 0.35 + 0.65 * abs(sin(uTime * (0.6 + aSeed) + aSeed * 10.0));
+    // per-particle size/blur variety, plus out-of-focus softening away from ~17 units
+    vSoft = clamp(fract(aSeed * 7.31) * 0.45 + abs(-mv.z - 17.0) * 0.03, 0.0, 0.9);
+    vDeep = clamp(-position.y / ${COLUMN.toFixed(1)}, 0.0, 1.0);
+  }
+`;
+const snowFrag = /* glsl */ `
+  varying float vAlpha;
+  varying float vDeep;
+  varying float vSeed;
+  varying float vSoft;
+  void main() {
+    float d = length(gl_PointCoord - 0.5);
+    float soft = vSoft;
+    float a = smoothstep(0.5, 0.5 * (1.0 - soft), d) * (1.0 - soft * 0.55);
+    vec3 surface = vec3(0.86, 0.92, 1.0);
+    vec3 glow = vSeed < 0.6 ? vec3(0.0, 0.94, 1.0) : (vSeed < 0.85 ? vec3(0.94, 0.24, 0.71) : vec3(0.78, 1.0, 0.24));
+    vec3 col = mix(surface, glow, smoothstep(0.55, 0.85, vDeep));
+    gl_FragColor = vec4(col, a * vAlpha * 0.85);
+  }
+`;
+
+const rayVert = /* glsl */ `
+  varying vec2 vUv;
+  void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+`;
+const rayFrag = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uSeed;
+  varying vec2 vUv;
+  void main() {
+    float edge = smoothstep(0.0, 0.5, vUv.x) * smoothstep(1.0, 0.5, vUv.x);
+    float fall = smoothstep(0.0, 0.85, vUv.y);
+    float flicker = 0.7 + 0.3 * sin(uTime * 0.4 + uSeed * 9.0 + vUv.y * 3.0);
+    gl_FragColor = vec4(vec3(0.62, 0.75, 1.0), edge * fall * flicker * uOpacity);
+  }
+`;
+
+/**
+ * Ice chunk: a dense sphere sculpted by a dozen random cutting planes, like a block of broken ice —
+ * big flat facets, sharp ridges, an irregular silhouette — plus a whisper of noise so no facet is perfect.
+ */
+function crystalGeometry(r: number, seed: number, stretch: number) {
+  const g = new THREE.IcosahedronGeometry(1, 5); // non-indexed: every facet keeps crisp, flat normals
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  let s = seed;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const planes: { n: THREE.Vector3; d: number }[] = [];
+  const count = 10 + Math.floor(rnd() * 5);
+  for (let i = 0; i < count; i++) {
+    const n = new THREE.Vector3(rnd() * 2 - 1, (rnd() * 2 - 1) * 1.2, rnd() * 2 - 1).normalize();
+    planes.push({ n, d: 0.4 + rnd() * 0.26 }); // many deep cuts → flat, angular facets all round
+  }
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    for (const p of planes) {
+      const k = v.dot(p.n);
+      if (k > p.d) v.addScaledVector(p.n, p.d - k);
+    }
+    const wob = 1 + Math.sin(v.x * 7.1 + seed) * Math.sin(v.y * 6.3) * Math.sin(v.z * 5.7 + seed) * 0.025;
+    pos.setXYZ(i, v.x * r * wob, v.y * r * stretch * wob, v.z * r * wob);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** The milky, frozen cloud trapped inside the ice. */
+function coreGeometry(r: number, seed: number, stretch: number) {
+  let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, 4);
+  g.deleteAttribute("normal");
+  g.deleteAttribute("uv");
+  g = mergeVertices(g);
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n = Math.sin(v.x * 3.1 + seed) * Math.cos(v.y * 2.7) * 0.28 + Math.sin(v.z * 5.3 + v.x * 2.1 + seed) * 0.16;
+    const k = r * (0.3 + n * 0.8);
+    // off-centre and flattened, like a cloud frozen in one side of the block
+    pos.setXYZ(i, v.x * k * 0.8 + r * 0.08, v.y * k * stretch * 0.95 - r * 0.06, v.z * k * 0.5);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Frost: fine scratches and pitting as a tiling normal map (keeps the facets from looking like plastic). */
+function frostNormalMap() {
+  const N = 256;
+  const h = new Float32Array(N * N);
+  let s = 4242;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < h.length; i++) h[i] = rnd() * 0.35;
+  for (let k = 0; k < 140; k++) {
+    // scratches
+    let x = rnd() * N;
+    let y = rnd() * N;
+    const a = rnd() * Math.PI;
+    const len = 10 + rnd() * 70;
+    for (let t = 0; t < len; t++) {
+      x += Math.cos(a);
+      y += Math.sin(a);
+      h[(((y | 0) + N) % N) * N + (((x | 0) + N) % N)] += 0.9;
+    }
+  }
+  const c = document.createElement("canvas");
+  c.width = c.height = N;
+  const g = c.getContext("2d")!;
+  const img = g.createImageData(N, N);
+  const at = (x: number, y: number) => h[((y + N) % N) * N + ((x + N) % N)];
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 1.4;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 1.4;
+      const l = Math.hypot(dx, dy, 1);
+      const o = (y * N + x) * 4;
+      img.data[o] = (-dx / l) * 127 + 128;
+      img.data[o + 1] = (-dy / l) * 127 + 128;
+      img.data[o + 2] = (1 / l) * 127 + 128;
+      img.data[o + 3] = 255;
+    }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(3, 3);
+  return t;
+}
+
+/**
+ * Reflection environment: an underwater "light studio" — dim blue water all round, a bright sun disc and
+ * window high above, and long light strips at the sides. Facets on the ice and props catch these as crisp
+ * highlights, which is what makes faceted glass read as solid 3D.
+ */
+function underwaterStudio() {
+  const sc = new THREE.Scene();
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(50, 48, 24),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      vertexShader: "varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
+      fragmentShader:
+        "varying vec3 vP; void main(){ float h = vP.y * 0.5 + 0.5; vec3 c = mix(vec3(0.004,0.01,0.02), vec3(0.08,0.16,0.3), pow(h, 1.6)); gl_FragColor = vec4(c, 1.0); }",
+    }),
+  );
+  sc.add(dome);
+  const panel = (w: number, h: number, color: number, intensity: number, pos: [number, number, number]) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity), side: THREE.DoubleSide }));
+    m.position.set(...pos);
+    m.lookAt(0, 0, 0);
+    sc.add(m);
+  };
+  panel(18, 18, 0xdfeaff, 7, [0, 40, 6]); // the sun / surface window
+  panel(6, 34, 0x9fc8ff, 4, [-38, 6, 10]); // cool strip, left
+  panel(4, 30, 0xffe2c4, 3, [36, 2, -14]); // warm strip, right
+  panel(30, 3, 0x7fb0e0, 2, [0, -6, -40]); // horizon glow behind
+  // a ring of thin light strips so every facet, whatever its angle, catches a crisp highlight
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    const y = -10 + ((i * 7) % 5) * 9;
+    panel(1.6, 16, i % 2 ? 0xcfe2ff : 0xa9c6ef, 2.6, [Math.cos(a) * 42, y, Math.sin(a) * 42]);
+  }
+  return sc;
+}
+
+export function Ocean() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current!;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const mobile = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 700;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, alpha: false, antialias: false, powerPreference: "high-performance" });
+    } catch {
+      return; // no WebGL: the CSS water stays
+    }
+    // DPR range [1, 2]: start at the device ratio (2 on Retina / 4K-class screens), let the monitor below adjust it
+    const DPR_MAX = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = mobile ? Math.min(DPR_MAX, 1.75) : DPR_MAX;
+    renderer.setPixelRatio(dpr);
+    renderer.setClearColor(0x000000, 1);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    const scene = new THREE.Scene();
+    const fog = new THREE.FogExp2(0x02050c, 0.02);
+    scene.fog = fog;
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 260);
+    camera.position.set(0, 0, 14);
+
+    // cinematic pipeline: the sea gradient and the hero wordmark live inside the render, so the lens pass grades everything
+    const backdrop = createBackdrop();
+    scene.add(backdrop.mesh);
+    const cinema = createCinema(renderer, scene, camera, dpr);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = underwaterStudio();
+    const env = pmrem.fromScene(envScene, 0.02).texture;
+    scene.environment = env;
+
+    const ambient = new THREE.AmbientLight(0x6f8fb8, 0.6);
+    scene.add(ambient);
+    const sun = new THREE.DirectionalLight(0xdfeaff, 2.6);
+    sun.position.set(-4, 12, 6);
+    scene.add(sun);
+    const rim = new THREE.PointLight(0x00f0ff, 30, 34);
+    scene.add(rim);
+    const torch = new THREE.PointLight(0xbcd6ff, 0, 90, 1.1);
+    scene.add(torch);
+    // cold light from above for the abyss, so the megalodon reads as a silhouette with lit flanks
+    const deep = new THREE.DirectionalLight(0x8fb4d8, 0);
+    deep.position.set(-6, 20, 10);
+    scene.add(deep);
+    scene.add(deep.target);
+    const sharkLight = new THREE.PointLight(0x9fc4ff, 0, 45, 1.4);
+    scene.add(sharkLight);
+
+    // Marine snow
+    const COUNT = reduced ? 1200 : mobile ? 1800 : 3600;
+    const pos = new Float32Array(COUNT * 3);
+    const size = new Float32Array(COUNT);
+    const seed = new Float32Array(COUNT);
+    for (let i = 0; i < COUNT; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * 50;
+      pos[i * 3 + 1] = 8 - Math.random() * (COLUMN + 10);
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 30 - 4;
+      size[i] = Math.random() < 0.06 ? 3 + Math.random() * 3 : 0.6 + Math.random() * 1.4;
+      seed[i] = Math.random();
+    }
+    const snowGeo = new THREE.BufferGeometry();
+    snowGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    snowGeo.setAttribute("aSize", new THREE.BufferAttribute(size, 1));
+    snowGeo.setAttribute("aSeed", new THREE.BufferAttribute(seed, 1));
+    const snowMat = new THREE.ShaderMaterial({
+      vertexShader: snowVert,
+      fragmentShader: snowFrag,
+      uniforms: { uTime: { value: 0 }, uPixel: { value: dpr }, uPointer: { value: new THREE.Vector2(-10, -10) }, uAspect: { value: 1 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    scene.add(new THREE.Points(snowGeo, snowMat));
+
+    // Sun shafts (sunlight zone)
+    const rays: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[] = [];
+    for (let i = 0; i < 8; i++) {
+      const m = new THREE.ShaderMaterial({
+        vertexShader: rayVert,
+        fragmentShader: rayFrag,
+        uniforms: { uTime: { value: 0 }, uOpacity: { value: 0.1 }, uSeed: { value: Math.random() } },
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      });
+      const r = new THREE.Mesh(new THREE.PlaneGeometry(1.6 + Math.random() * 2.8, 40), m);
+      r.position.set(-16 + i * 4.6 + Math.random() * 2, 4, -8 - Math.random() * 6);
+      r.rotation.z = 0.42 + Math.random() * 0.08;
+      rays.push(r);
+      scene.add(r);
+    }
+
+    // Ice crystals: the hero one in front of the wordmark, then a field of them down the sunlight zone.
+    // Real refraction (transmission): the sea, light shafts and wordmark bend through the ice.
+    const frost = frostNormalMap();
+    const iceMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      transmission: 1,
+      thickness: 2.4,
+      ior: 1.31,
+      roughness: 0.1,
+      metalness: 0,
+      attenuationColor: new THREE.Color(0xb3c8e2),
+      attenuationDistance: 4.5,
+      specularIntensity: 1,
+      clearcoat: 1,
+      clearcoatRoughness: 0.08,
+      dispersion: 0.25,
+      normalMap: frost,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      envMapIntensity: 3.2,
+    });
+    const darkIceMat = iceMat.clone();
+    darkIceMat.attenuationColor = new THREE.Color(0x4a5d78);
+    darkIceMat.attenuationDistance = 1.8;
+    darkIceMat.roughness = 0.2;
+    darkIceMat.envMapIntensity = 2;
+    // facet shell: per-facet key light + fresnel edges, layered additively over the glass so every face of the
+    // chunk has its own value (light / mid / dark) and the silhouette rims with light — this is what sells it as 3D
+    const shellMat = new THREE.ShaderMaterial({
+      uniforms: { uKey: { value: new THREE.Vector3(-0.4, 0.85, 0.35).normalize() } },
+      vertexShader: /* glsl */ `
+        varying vec3 vN; varying vec3 vV;
+        void main() {
+          vN = normalize(normalMatrix * normal);
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vV = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uKey; varying vec3 vN; varying vec3 vV;
+        void main() {
+          vec3 n = normalize(vN);
+          vec3 key = normalize((viewMatrix * vec4(uKey, 0.0)).xyz);
+          float lam = max(dot(n, key), 0.0);
+          float spec = pow(max(dot(reflect(-key, n), vV), 0.0), 40.0);
+          float fres = pow(1.0 - max(dot(n, vV), 0.0), 3.0);
+          vec3 c = vec3(0.55, 0.7, 0.9) * (lam * 0.16 + fres * 0.5) + vec3(1.0) * spec * 0.9;
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const coreMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: new THREE.Color(0xf2f6ff), emissiveIntensity: 0.38 });
+    type Ice = { g: THREE.Group; spin: THREE.Vector3; baseY: number; bob: number };
+    const ices: Ice[] = [];
+    // pointer interaction: hover / drag-to-spin / click on every 3D object
+    const interact = createInteraction(camera, scene, { reduced, onPing: () => abyss.ping++ });
+    const ICE = [
+      // x, y, z, radius, stretch, glowing core?
+      [6.2, 0.2, -2, 1.6, 1.35, 1], // hero crystal: to the right of the wordmark, never across it
+      [-7.5, 3.6, -5, 0.6, 1.2, 0],
+      [-1.5, -9, 1, 1.9, 1.3, 1],
+      [5.5, -11, -4, 0.8, 1.1, 0],
+      [3.2, -18, 3.5, 2.6, 0.75, 1],
+      [-6, -23, -3, 1.2, 1.2, 0],
+      [-0.5, -30, 2, 2.4, 1.1, 0],
+      [4.5, -36, 0, 1.8, 1.35, 1],
+      [-4.5, -42, 3, 2.2, 0.9, 0],
+      [2, -49, -1, 2.8, 1.2, 1],
+      [-3, -56, 4, 2.0, 1.25, 0],
+      [5, -61, -3, 1.4, 1.1, 1],
+    ];
+    ICE.forEach(([x, y, z, r, st, core], i) => {
+      const grp = new THREE.Group();
+      const body = new THREE.Group(); // spins as one: the ice and the cloud frozen inside it
+      const geo = crystalGeometry(r, 11 + i * 17, st);
+      body.add(new THREE.Mesh(geo, core ? iceMat : darkIceMat));
+      const shell = new THREE.Mesh(geo, shellMat);
+      shell.renderOrder = 2;
+      body.add(shell);
+      if (core) body.add(new THREE.Mesh(coreGeometry(r, 5 + i * 3, st), coreMat));
+      grp.add(body);
+      interact.add({ hit: body, spin: body, scaleNode: grp });
+      // on phones the hero crystal floats above the wordmark instead of beside it
+      if (mobile && i === 0) grp.position.set(2.4, 6.6, -4);
+      else grp.position.set(mobile ? x * 0.55 : x, y, z);
+      scene.add(grp);
+      ices.push({
+        g: grp,
+        spin: new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.1 + Math.random() * 0.2, (Math.random() - 0.5) * 0.15),
+        baseY: grp.position.y,
+        bob: Math.random() * 6,
+      });
+    });
+
+    // The megalodon — big, circling in the abyss
+    const SHARK_L = mobile ? 19 : 27;
+    const shark = createMegalodon(SHARK_L);
+    // the megalodon can't be grabbed — touch it and it whips away
+    let spook = 0;
+    const sharkProbe = new THREE.Object3D();
+    const sharkTmp = new THREE.Vector3();
+    interact.add({
+      hit: shark.root,
+      spin: sharkProbe,
+      scaleNode: sharkProbe,
+      test: (ray) => shark.root.visible && ray.distanceSqToPoint(shark.root.getWorldPosition(sharkTmp)) < (SHARK_L * 0.22) ** 2,
+      onHover: (on) => {
+        if (on) spook = 1;
+      },
+      onClick: () => {
+        spook = 1.4;
+      },
+    });
+    scene.add(shark.root);
+    let sharkY = WORLD.abyssTop - 45; // waits below, rises into view on the plunge
+    let theta = Math.PI * 0.85;
+    const scare = { state: "armed" as "armed" | "run" | "cool", t0: -100, fired: false };
+    // ?slowscare plays the jump scare in slow motion (for reviewing it frame by frame)
+    const slowScare = Number(new URLSearchParams(window.location.search).get("slowscare")) || 1;
+    let flash = 0;
+    const lastShark = new THREE.Vector3();
+    const fwd = new THREE.Vector3();
+    const ahead = new THREE.Vector3();
+    const RX = mobile ? 14 : 24;
+    const RZ = mobile ? 20 : 26;
+    const CZ = mobile ? -21 : -31; // nearest pass ≈ 18 units from the lens: huge, but never blurry // near edge of the loop passes in front of the camera
+
+    // Poly Haven props: bust, statue, shipwreck, cannon, boulders, shell (loaded on approach)
+    const seabed = createSeabed(scene, mobile, (pr) => interact.add({ hit: pr.root, spin: pr.spin, scaleNode: pr.scaleNode }));
+    // the wreck: an Olympic-class liner in two pieces on the sea floor
+    const titanic = createTitanic(mobile);
+    scene.add(titanic.root, titanic.lights);
+    titanic.place(SEABED_Y, mobile ? 0.6 : 1);
+
+    // State
+    let current = 0;
+    let prevP = 0;
+    const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
+    const progress = () => {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      return max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+    };
+    const onMove = (e: PointerEvent) => {
+      mouse.tx = (e.clientX / window.innerWidth) * 2 - 1;
+      mouse.ty = (e.clientY / window.innerHeight) * 2 - 1;
+    };
+    let baseFov = 38;
+    let fov = 38;
+    const BASE_Z = 17; // pulled back to keep the old framing with the longer lens
+    // Perlin-ish 1D noise for the handheld camera
+    const n1 = (x: number) => Math.sin(x) * 0.5 + Math.sin(x * 2.17 + 1.3) * 0.3 + Math.sin(x * 4.73 + 2.1) * 0.2;
+    const resize = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      // ~45 mm lens: 38° vertical on landscape; on portrait screens hold the same horizontal angle (capped)
+      const aspect = w / h;
+      baseFov = aspect >= 1 ? 38 : Math.min(64, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(19)) * 1.55 / aspect)));
+      camera.fov = baseFov;
+      camera.updateProjectionMatrix();
+      cinema.setSize(w, h);
+    };
+    resize();
+    current = progress();
+    window.addEventListener("resize", resize);
+    window.addEventListener("pointermove", onMove, { passive: true });
+
+    const clock = new THREE.Clock();
+    let raf = 0;
+    let visible = true;
+    const onVis = () => {
+      visible = !document.hidden;
+      if (visible) {
+        clock.getDelta();
+        loop();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+
+    // performance monitor (like drei's PerformanceMonitor): 1 s windows; two windows under 50 fps step
+    // quality down (DOF off first, then DPR −0.25 down to 1); four windows at ≥ 58 fps step it back up
+    const dofAllowed = !reduced && !mobile;
+    let dof = dofAllowed;
+    cinema.setQuality({ dof });
+    let winFrames = 0;
+    let winTime = 0;
+    let lowRuns = 0;
+    let highRuns = 0;
+    const applyDpr = (v: number) => {
+      dpr = Math.round(v * 4) / 4;
+      renderer.setPixelRatio(dpr);
+      cinema.setPixelRatio(dpr);
+      snowMat.uniforms.uPixel.value = dpr;
+      resize();
+      document.documentElement.dataset.dpr = String(dpr);
+    };
+    document.documentElement.dataset.dpr = String(dpr);
+    const loop = () => {
+      if (!visible) return;
+      const rawDt = clock.getDelta();
+      const dt = Math.min(rawDt, 0.05);
+      if (clock.elapsedTime > 3 && !document.querySelector(".loader")) {
+        winFrames++;
+        winTime += rawDt;
+        if (winTime >= 1) {
+          const fps = winFrames / winTime;
+          winFrames = 0;
+          winTime = 0;
+          if (fps < 50) {
+            highRuns = 0;
+            if (++lowRuns >= 2) {
+              lowRuns = 0;
+              if (dof) cinema.setQuality({ dof: (dof = false) });
+              else if (dpr > 1) applyDpr(Math.max(1, dpr - 0.25));
+            }
+          } else if (fps >= 58) {
+            lowRuns = 0;
+            if (++highRuns >= 4) {
+              highRuns = 0;
+              if (dpr < DPR_MAX) applyDpr(Math.min(DPR_MAX, dpr + 0.25));
+              else if (!dof && dofAllowed) cinema.setQuality({ dof: (dof = true) });
+            }
+          } else {
+            lowRuns = 0;
+            highRuns = 0;
+          }
+        }
+      }
+      const t = clock.elapsedTime * (reduced ? 0.2 : 1);
+      // Lenis already smooths the scroll; follow it closely
+      current += (progress() - current) * (1 - Math.pow(0.00002, dt));
+      // pointer parallax, damped (off with reduced motion)
+      mouse.x += ((reduced ? 0 : mouse.tx) - mouse.x) * dt * 2;
+      mouse.y += ((reduced ? 0 : mouse.ty) - mouse.y) * dt * 2;
+
+      const p = current;
+      const m = depthAt(p);
+      const camY = camYAt(p);
+      // in the abyss the camera tips down a little, so the wreck on the sea floor is in frame
+      const down = smooth(-70, -150, camY) * 3.2;
+
+      // ── camera language ──
+      // intro push-in once the loader lifts
+      const intro = Math.min(1, Math.max(0, (clock.elapsedTime - 2.3) / 2.8));
+      const push = (1 - Math.pow(1 - intro, 3)) * (reduced ? 0 : 1);
+      // a slow arc through the chapters
+      const arc = Math.sin(Math.min(1, Math.max(0, camY / WORLD.chaptersEnd)) * Math.PI * 3) * 1.1;
+      // dolly zoom on the plunge: the camera pushes in while the lens widens (vertigo)
+      const dl = Math.min(1, Math.max(0, (camY - WORLD.chaptersEnd) / (WORLD.abyssTop - WORLD.chaptersEnd)));
+      const vertigo = Math.sin(dl * Math.PI) * (reduced ? 0 : 1);
+      // handheld drift
+      const hx = n1(t * 0.55) * 0.16;
+      const hy = n1(t * 0.71 + 7) * 0.11;
+      const camZ = BASE_Z + (1 - push) * 10 - vertigo * 6;
+      camera.position.set(mouse.x * 0.7 + arc + hx, camY + hy, camZ);
+      camera.lookAt(mouse.x * 0.2 + arc * 0.6, camY - down - mouse.y * 0.3, 0);
+      camera.rotateZ(n1(t * 0.33 + 3) * 0.012);
+
+      // light: sunlit near the top, dark below
+      const sunny = 1 - smooth(-40, -110, camY); // 1 in the sunlight zone → 0 in the abyss
+      snowMat.uniforms.uTime.value = t;
+      seabed.update(camY, t, abyss.hush);
+      titanic.update(t, camera, smooth(-110, -150, camY), abyss.hush);
+      const scrollVel = (p - prevP) / Math.max(dt, 1e-3);
+      prevP = p;
+      interact.update(dt, scrollVel);
+      snowMat.uniforms.uPointer.value.copy(interact.pointer);
+      snowMat.uniforms.uAspect.value = camera.aspect;
+      for (const r of rays) {
+        r.material.uniforms.uTime.value = t;
+        r.material.uniforms.uOpacity.value = 0.13 * sunny;
+        r.position.y = camY + 6;
+        r.visible = sunny > 0.01;
+      }
+      sun.intensity = 2.6 * Math.max(0.12, sunny);
+      ambient.intensity = 0.25 + 0.45 * sunny;
+      fog.color.setRGB(0.01 * sunny + 0.0006 * (1 - sunny), 0.03 * sunny + 0.0018 * (1 - sunny), 0.06 * sunny + 0.0019 * (1 - sunny));
+      fog.density = 0.009 + (1 - sunny) * 0.004; // thicker the deeper you go (kept clear enough to read the wreck)
+
+      // ice
+      for (const ice of ices) {
+        const near = Math.abs(ice.g.position.y - camY) < 40;
+        ice.g.visible = near;
+        if (!near) continue;
+        ice.g.children[0].rotation.x += ice.spin.x * dt;
+        ice.g.children[0].rotation.y += ice.spin.y * dt + mouse.x * 0.002;
+        ice.g.children[0].rotation.z += ice.spin.z * dt;
+        ice.g.position.y = ice.baseY + Math.sin(t * 0.5 + ice.bob) * 0.25;
+      }
+
+      // megalodon: follows the camera once it is in the abyss
+      const zoneY = Math.min(WORLD.abyssTop + 4, Math.max(WORLD.floor, camY));
+      const finaleOn = camY < WORLD.abyssBottom - 1; // at the finale it dives away, out of the call to action
+      const target = camY > WORLD.chaptersEnd - 20 ? WORLD.abyssTop - 45 : finaleOn ? camY - 60 : zoneY - 2;
+      sharkY += (target - sharkY) * (1 - Math.pow(finaleOn ? 0.01 : 0.15, dt));
+      spook = Math.max(0, spook - dt * 0.6);
+      theta += dt * (0.3 + abyss.threat * 0.12 + spook * 1.1) * (reduced ? 0.4 : 1);
+      let sx = Math.cos(theta) * RX;
+      let sz = CZ + Math.sin(theta) * RZ;
+      let sy = sharkY + Math.sin(theta * 2) * 3;
+
+      // ── JUMP SCARE ── the first time we reach the abyss: the lights die, a beat of silence,
+      // then the megalodon comes out of the black straight at the lens, hits, and peels away past the camera.
+      const inAbyss = camY < WORLD.abyssTop + 3 && !finaleOn;
+      if (scare.state === "cool" && camY > WORLD.chaptersEnd && clock.elapsedTime - scare.t0 > 15) scare.state = "armed";
+      if (scare.state === "armed" && inAbyss && shark.ready() && !reduced) {
+        scare.state = "run";
+        scare.t0 = clock.elapsedTime;
+        scare.fired = false;
+        document.documentElement.dataset.scare = "run";
+      }
+      let hush = 0;
+      let lunge = 0;
+      if (scare.state === "run") {
+        const T = (clock.elapsedTime - scare.t0) * slowScare;
+        // the attack runs along the camera's line of sight, so it comes dead centre of frame
+        camera.getWorldDirection(fwd);
+        const at = (d: number, ox = 0, oy = 0) => {
+          sx = camera.position.x + fwd.x * d + ox;
+          sy = camera.position.y + fwd.y * d + oy;
+          sz = camera.position.z + fwd.z * d;
+        };
+        const NEAR = SHARK_L * 0.62; // snout just short of the lens
+        if (T < 0.95) {
+          // blackout: everything goes quiet and dark; the shark waits far out in front
+          hush = Math.min(1, T / 0.25);
+          at(90);
+        } else if (T < 1.6) {
+          // the rush: out of the black, accelerating straight down the lens; the room stays dark,
+          // only the shark's own cold light shows its snout and teeth coming
+          const k = Math.pow((T - 0.95) / 0.65, 1.7);
+          at(90 + (NEAR - 90) * k, 0.6 * k, -0.8 * k);
+          lunge = k;
+          hush = scare.fired ? 0 : 1;
+          if (!scare.fired && k > 0.82) {
+            scare.fired = true;
+            abyss.scare++;
+            flash = 1;
+          }
+        } else if (T < 2.7) {
+          // peel away up and to the left, past the camera, back into the dark
+          const k = (T - 1.6) / 1.1;
+          const e = 1 - Math.pow(1 - k, 2);
+          at(NEAR + 4 * e, (-RX - 0.6) * e, -0.8 + 9 * e);
+          lunge = 1 - e;
+        } else {
+          scare.state = "cool";
+          theta = Math.PI; // rejoin the orbit where the scare left it
+          document.documentElement.dataset.scare = "done";
+        }
+      }
+      abyss.hush = hush;
+
+      shark.root.position.set(sx, sy, sz);
+      shark.root.visible = !(finaleOn && scare.state !== "run");
+      if (scare.state === "run" && (clock.elapsedTime - scare.t0) * slowScare < 1.6) {
+        shark.root.lookAt(camera.position); // jaws first
+      } else if (scare.state === "run") {
+        ahead.set(sx - lastShark.x, sy - lastShark.y, sz - lastShark.z);
+        if (ahead.lengthSq() > 1e-6) shark.root.lookAt(ahead.normalize().add(shark.root.position));
+      } else {
+        ahead.set(-Math.sin(theta) * RX, Math.cos(theta * 2) * 6 * 0.5, Math.cos(theta) * RZ).normalize();
+        shark.root.lookAt(ahead.add(shark.root.position));
+        shark.root.rotateZ(-Math.cos(theta) * 0.22);
+      }
+      lastShark.set(sx, sy, sz);
+      const dist = shark.root.position.distanceTo(camera.position);
+      const threat = Math.max(lunge, THREE.MathUtils.clamp(1 - (dist - SHARK_L * 0.45) / (SHARK_L * 0.9), 0, 1));
+      flash = Math.max(0, flash - dt * 1.8);
+      shark.update(dt, Math.max(threat, spook));
+      abyss.depth = Math.min(1, m / 4800);
+      abyss.threat = threat;
+
+      const lit = 1 - hush * 0.92; // the blackout
+      deep.intensity = (1 - sunny) * 1.8 * lit + lunge * 1.2;
+      deep.position.set(-6, camY + 20, 10);
+      deep.target.position.set(0, camY, -10);
+      // in the rush the light rides just in front of the snout, so the face is what you see
+      if (lunge > 0 && scare.state === "run") sharkLight.position.copy(camera.position).addScaledVector(fwd, 2).add(new THREE.Vector3(0, 3, 0));
+      else sharkLight.position.set(sx, sy + SHARK_L * 0.35, sz + 6);
+      sharkLight.intensity = scare.state === "run" && lunge > 0 ? 220 : (1 - sunny) * 42 * lit;
+      sharkLight.distance = scare.state === "run" ? 140 : 45; // a headlamp that reaches the shark as it comes out of the dark
+      torch.position.copy(camera.position);
+      torch.intensity = ((1 - sunny) * 14 * (1 - threat * 0.4)) * lit + lunge * 30;
+      rim.position.set(6, camY - 2, 6);
+      rim.intensity = 30 * (1 - threat * 0.8) * lit;
+      ambient.intensity *= (1 - threat * 0.4) * lit;
+      // crash zoom as the megalodon lunges, plus the vertigo widening
+      const targetFov = baseFov + vertigo * 20 - Math.pow(threat, 2) * 9 - lunge * 8;
+      fov += (targetFov - fov) * (1 - Math.pow(threat > 0.5 ? 0.0005 : 0.02, dt));
+      if (Math.abs(camera.fov - fov) > 0.01) {
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+      }
+      if ((threat > 0.5 || flash > 0) && !reduced) {
+        const k = Math.max((threat - 0.5) * 0.2, flash * 1.1);
+        camera.position.x += n1(t * 23.0) * k;
+        camera.position.y += n1(t * 19.0 + 5.0) * k;
+      }
+
+      const [top, bot] = seaAt(m);
+      backdrop.set(top, bot);
+
+      // hero wordmark: fades in with the push-in, sinks away with the hero
+
+      // letterbox bars come down for the plunge and the abyss, lift for the finale
+      // depth of field focuses on the megalodon when it's near, otherwise on the scene plane
+      const focus = threat > 0.05 ? shark.root.position.distanceTo(camera.position) : camera.position.z;
+      cinema.render({ time: t, deep: 1 - sunny, threat, dt, flash, focus });
+      raf = requestAnimationFrame(loop);
+    };
+    loop();
+
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", resize);
+      window.removeEventListener("pointermove", onMove);
+      document.removeEventListener("visibilitychange", onVis);
+      shark.dispose();
+      interact.dispose();
+      seabed.dispose();
+      titanic.dispose();
+      abyss.depth = 0;
+      abyss.threat = 0;
+      cinema.dispose();
+      scene.traverse((o) => {
+        const mm = o as THREE.Mesh;
+        mm.geometry?.dispose();
+        const mat = mm.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+        else mat?.dispose();
+      });
+      frost.dispose();
+      env.dispose();
+      envScene.traverse((o) => {
+        const mm = o as THREE.Mesh;
+        mm.geometry?.dispose();
+        (mm.material as THREE.Material | undefined)?.dispose();
+      });
+      pmrem.dispose();
+      renderer.dispose();
+    };
+  }, []);
+
+  return (
+    <>
+      <canvas ref={canvasRef} className="webgl" aria-hidden="true" />
+    </>
+  );
+}
