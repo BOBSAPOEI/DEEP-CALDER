@@ -62,7 +62,7 @@ function hullGeometry(u0: number, u1: number, crush: number, breakEnd: "start" |
   const c = new THREE.Color();
   for (let i = 0; i <= NU; i++) {
     const u = u0 + (u1 - u0) * (i / NU);
-    const hw = Math.max(0.05, halfBeam(u));
+    const hw = Math.max(0.35, halfBeam(u));
     const top = deckY(u);
     const kb = keelY(u);
     // distance into the jagged break (1 = at the torn edge)
@@ -121,7 +121,7 @@ function deckGeometry(u0: number, u1: number, crush: number) {
   const idx: number[] = [];
   for (let i = 0; i <= NU; i++) {
     const u = u0 + (u1 - u0) * (i / NU);
-    const hw = Math.max(0.05, halfBeam(u)) * 0.985;
+    const hw = Math.max(0.35, halfBeam(u)) * 0.985;
     for (let j = 0; j <= NW; j++) {
       const s = j / NW - 0.5;
       const x = u * L;

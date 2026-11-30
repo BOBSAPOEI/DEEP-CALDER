@@ -80,6 +80,40 @@ const CinemaShader = {
   `,
 };
 
+/**
+ * Guards the HDR buffer: a single NaN/Inf pixel (a degenerate normal, a specular spike past the half-float
+ * range) gets smeared by bloom/DOF into flickering black squares. Bad pixels are replaced by the average of
+ * their healthy neighbours, and everything is clamped to a sane HDR ceiling.
+ */
+const SanitizeShader = {
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, uRes: { value: new THREE.Vector2(1, 1) } },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform vec2 uRes;
+    varying vec2 vUv;
+    bool bad(vec4 c) { return any(isnan(c)) || any(isinf(c)); }
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      if (bad(c)) {
+        vec2 px = 1.0 / uRes;
+        vec4 sum = vec4(0.0);
+        float n = 0.0;
+        for (int i = 0; i < 4; i++) {
+          vec2 o = i == 0 ? vec2(px.x, 0.0) : i == 1 ? vec2(-px.x, 0.0) : i == 2 ? vec2(0.0, px.y) : vec2(0.0, -px.y);
+          vec4 s = texture2D(tDiffuse, vUv + o);
+          if (!bad(s)) { sum += s; n += 1.0; }
+        }
+        c = n > 0.0 ? sum / n : vec4(0.0, 0.0, 0.0, 1.0);
+      }
+      gl_FragColor = vec4(clamp(c.rgb, 0.0, 48.0), 1.0);
+    }
+  `,
+};
+
 /** Quality ladder used by the adaptive controller (0 = lowest). */
 export type CinemaQuality = { dof: boolean };
 
@@ -90,9 +124,13 @@ export function createCinema(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
   const composer = new EffectComposer(renderer, target);
   composer.setPixelRatio(pixelRatio);
   composer.addPass(new RenderPass(scene, camera));
+  const clean1 = new ShaderPass(SanitizeShader);
+  composer.addPass(clean1);
   // light depth of field on the focus object (disabled on weak GPUs and with reduced motion)
   const bokeh = new BokehPass(scene, camera, { focus: 14, aperture: 0.0012, maxblur: 0.0045 });
   composer.addPass(bokeh);
+  const clean2 = new ShaderPass(SanitizeShader);
+  composer.addPass(clean2);
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.4, 0.4, 0.8);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
@@ -109,6 +147,7 @@ export function createCinema(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       composer.setPixelRatio(pr);
       composer.setSize(w, h);
       lens.uniforms.uRes.value.set(w * pr, h * pr);
+      for (const c of [clean1, clean2]) c.uniforms.uRes.value.set(w * pr, h * pr);
     },
     setQuality(q: CinemaQuality) {
       bokeh.enabled = q.dof;
@@ -119,6 +158,7 @@ export function createCinema(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       composer.setSize(w, h);
       lens.uniforms.uAspect.value = w / h;
       lens.uniforms.uRes.value.set(w * pixelRatio, h * pixelRatio);
+      for (const c of [clean1, clean2]) c.uniforms.uRes.value.set(w * pixelRatio, h * pixelRatio);
     },
     render(o: { time: number; deep: number; threat: number; dt: number; flash?: number; focus?: number }) {
       lens.uniforms.uTime.value = o.time;

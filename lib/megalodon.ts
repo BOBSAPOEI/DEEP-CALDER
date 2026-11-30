@@ -196,7 +196,7 @@ export function createMegalodon(L = 14) {
             return p;
           }
           if (src.name === "eye") {
-            s0.roughness = 0.03;
+            s0.roughness = 0.12; // not mirror-sharp: avoids specular spikes past the HDR range
             s0.envMapIntensity = 2;
             s0.emissive = new THREE.Color("#3a0606");
             s0.emissiveIntensity = 0.6;
