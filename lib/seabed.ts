@@ -37,7 +37,10 @@ type Prop = {
 
 export const SEABED_Y = -186;
 
-export function createSeabed(scene: THREE.Scene, mobile: boolean) {
+/** A floating prop that has finished loading: what the pointer can grab and spin. */
+export type SeabedProp = { id: string; root: THREE.Object3D; spin: THREE.Object3D; scaleNode: THREE.Object3D };
+
+export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: SeabedProp) => void) {
   const k = mobile ? 0.55 : 1; // pull things toward the centre on narrow screens
   const PROPS: Prop[] = [
     { id: "marble_bust_01", size: 3, pos: [6 * k, -27, 2], rot: [0.3, 0.8, -0.2], loadBelow: 10, float: true, tint: 0x9aa6b2 },
@@ -108,10 +111,14 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean) {
     const c = box.getCenter(new THREE.Vector3());
     const s = size / Math.max(dims.x, dims.y, dims.z, 0.001);
     const wrap = new THREE.Group();
-    src.position.sub(c); // centre on the origin…
-    src.position.y += dims.y / 2; // …but sit on the ground
-    wrap.add(src);
+    // wrap (scale, sits on the ground) › spin (at the model's centre, so it turns in place) › model
+    const spin = new THREE.Group();
+    spin.position.y = dims.y / 2;
+    src.position.sub(c); // centre on the spin node
+    spin.add(src);
+    wrap.add(spin);
     wrap.scale.setScalar(s);
+    wrap.userData.spin = spin;
     return wrap;
   };
 
@@ -176,6 +183,8 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean) {
     obj.rotation.set(...rot);
     group.add(obj);
     live.push({ obj, base: obj.position.clone(), baseRot: obj.rotation.clone(), float, phase: Math.random() * 6, swing: p?.swing, approach: p?.approach, light, glow, cone, bulbs });
+    // floating props (and the lamp) are interactive; the wreck stays put
+    if (p && (float || p.swing) && wrap.userData.spin) onProp?.({ id: p.id, root: wrap, spin: wrap.userData.spin, scaleNode: wrap.userData.spin });
   };
 
   let glowTexture: THREE.Texture | null = null;

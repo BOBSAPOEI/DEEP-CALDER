@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createMegalodon } from "@/lib/megalodon";
 import { createSeabed } from "@/lib/seabed";
+import { createInteraction } from "@/lib/interact";
 import { createBackdrop, createCinema } from "@/lib/cinema";
 import { abyss } from "@/lib/abyssState";
 import { WORLD, camYAt, depthAt, smooth } from "@/lib/dive";
@@ -36,6 +37,8 @@ function seaAt(m: number) {
 const snowVert = /* glsl */ `
   uniform float uTime;
   uniform float uPixel;
+  uniform vec2 uPointer;
+  uniform float uAspect;
   attribute float aSize;
   attribute float aSeed;
   varying float vAlpha;
@@ -50,6 +53,11 @@ const snowVert = /* glsl */ `
     p.z += cos(uTime * 0.12 + aSeed * 3.1) * 0.4;
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
+    // marine snow drifts out of the pointer's way
+    vec2 sp = gl_Position.xy / gl_Position.w;
+    vec2 dd = (sp - uPointer) * vec2(uAspect, 1.0);
+    float push = exp(-dot(dd, dd) * 28.0) * 0.07;
+    gl_Position.xy += normalize(dd + 1e-5) / vec2(uAspect, 1.0) * push * gl_Position.w;
     gl_PointSize = aSize * uPixel * (24.0 / -mv.z);
     vAlpha = 0.35 + 0.65 * abs(sin(uTime * (0.6 + aSeed) + aSeed * 10.0));
     // per-particle size/blur variety, plus out-of-focus softening away from ~17 units
@@ -291,7 +299,7 @@ export function Ocean() {
     const snowMat = new THREE.ShaderMaterial({
       vertexShader: snowVert,
       fragmentShader: snowFrag,
-      uniforms: { uTime: { value: 0 }, uPixel: { value: dpr } },
+      uniforms: { uTime: { value: 0 }, uPixel: { value: dpr }, uPointer: { value: new THREE.Vector2(-10, -10) }, uAspect: { value: 1 } },
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -372,6 +380,8 @@ export function Ocean() {
     const coreMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: new THREE.Color(0xf2f6ff), emissiveIntensity: 0.38 });
     type Ice = { g: THREE.Group; spin: THREE.Vector3; baseY: number; bob: number };
     const ices: Ice[] = [];
+    // pointer interaction: hover / drag-to-spin / click on every 3D object
+    const interact = createInteraction(camera, scene, { reduced, onPing: () => abyss.ping++ });
     const ICE = [
       // x, y, z, radius, stretch, glowing core?
       [6.2, 0.2, -2, 1.6, 1.35, 1], // hero crystal: to the right of the wordmark, never across it
@@ -397,6 +407,7 @@ export function Ocean() {
       body.add(shell);
       if (core) body.add(new THREE.Mesh(coreGeometry(r, 5 + i * 3, st), coreMat));
       grp.add(body);
+      interact.add({ hit: body, spin: body, scaleNode: grp });
       // on phones the hero crystal floats above the wordmark instead of beside it
       if (mobile && i === 0) grp.position.set(2.4, 6.6, -4);
       else grp.position.set(mobile ? x * 0.55 : x, y, z);
@@ -412,6 +423,22 @@ export function Ocean() {
     // The megalodon — big, circling in the abyss
     const SHARK_L = mobile ? 19 : 27;
     const shark = createMegalodon(SHARK_L);
+    // the megalodon can't be grabbed — touch it and it whips away
+    let spook = 0;
+    const sharkProbe = new THREE.Object3D();
+    const sharkTmp = new THREE.Vector3();
+    interact.add({
+      hit: shark.root,
+      spin: sharkProbe,
+      scaleNode: sharkProbe,
+      test: (ray) => shark.root.visible && ray.distanceSqToPoint(shark.root.getWorldPosition(sharkTmp)) < (SHARK_L * 0.22) ** 2,
+      onHover: (on) => {
+        if (on) spook = 1;
+      },
+      onClick: () => {
+        spook = 1.4;
+      },
+    });
     scene.add(shark.root);
     let sharkY = WORLD.abyssTop - 45; // waits below, rises into view on the plunge
     let theta = Math.PI * 0.85;
@@ -427,10 +454,11 @@ export function Ocean() {
     const CZ = mobile ? -21 : -31; // nearest pass ≈ 18 units from the lens: huge, but never blurry // near edge of the loop passes in front of the camera
 
     // Poly Haven props: bust, statue, shipwreck, cannon, boulders, shell (loaded on approach)
-    const seabed = createSeabed(scene, mobile);
+    const seabed = createSeabed(scene, mobile, (pr) => interact.add({ hit: pr.root, spin: pr.spin, scaleNode: pr.scaleNode }));
 
     // State
     let current = 0;
+    let prevP = 0;
     const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
     const progress = () => {
       const max = document.documentElement.scrollHeight - window.innerHeight;
@@ -557,6 +585,11 @@ export function Ocean() {
       const sunny = 1 - smooth(-40, -110, camY); // 1 in the sunlight zone → 0 in the abyss
       snowMat.uniforms.uTime.value = t;
       seabed.update(camY, t, abyss.hush);
+      const scrollVel = (p - prevP) / Math.max(dt, 1e-3);
+      prevP = p;
+      interact.update(dt, scrollVel);
+      snowMat.uniforms.uPointer.value.copy(interact.pointer);
+      snowMat.uniforms.uAspect.value = camera.aspect;
       for (const r of rays) {
         r.material.uniforms.uTime.value = t;
         r.material.uniforms.uOpacity.value = 0.13 * sunny;
@@ -584,7 +617,8 @@ export function Ocean() {
       const finaleOn = camY < WORLD.abyssBottom - 1; // at the finale it dives away, out of the call to action
       const target = camY > WORLD.chaptersEnd - 20 ? WORLD.abyssTop - 45 : finaleOn ? camY - 60 : zoneY - 2;
       sharkY += (target - sharkY) * (1 - Math.pow(finaleOn ? 0.01 : 0.15, dt));
-      theta += dt * (0.3 + abyss.threat * 0.12) * (reduced ? 0.4 : 1);
+      spook = Math.max(0, spook - dt * 0.6);
+      theta += dt * (0.3 + abyss.threat * 0.12 + spook * 1.1) * (reduced ? 0.4 : 1);
       let sx = Math.cos(theta) * RX;
       let sz = CZ + Math.sin(theta) * RZ;
       let sy = sharkY + Math.sin(theta * 2) * 3;
@@ -657,7 +691,7 @@ export function Ocean() {
       const dist = shark.root.position.distanceTo(camera.position);
       const threat = Math.max(lunge, THREE.MathUtils.clamp(1 - (dist - SHARK_L * 0.45) / (SHARK_L * 0.9), 0, 1));
       flash = Math.max(0, flash - dt * 1.8);
-      shark.update(dt, threat);
+      shark.update(dt, Math.max(threat, spook));
       abyss.depth = Math.min(1, m / 4800);
       abyss.threat = threat;
 
@@ -707,6 +741,7 @@ export function Ocean() {
       window.removeEventListener("pointermove", onMove);
       document.removeEventListener("visibilitychange", onVis);
       shark.dispose();
+      interact.dispose();
       seabed.dispose();
       abyss.depth = 0;
       abyss.threat = 0;

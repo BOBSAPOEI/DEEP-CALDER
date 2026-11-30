@@ -389,6 +389,27 @@ export function createAbyssAudio() {
   riserB.start();
 
   let lastScare = abyss.scare;
+  let lastPing = abyss.ping;
+
+  /** Crystal ping on click: inharmonic sine partials ringing out into the reverb. */
+  const ping = (t: number) => {
+    const g = ctx.createGain();
+    g.gain.value = 0.16;
+    g.connect(master);
+    g.connect(reverb);
+    const base = 880 * Math.pow(2, Math.floor(Math.random() * 5) / 12);
+    for (const [ratio, amp, dec] of [[1, 1, 1.8], [2.76, 0.45, 1.1], [5.4, 0.22, 0.6], [8.93, 0.1, 0.35]]) {
+      const o = ctx.createOscillator();
+      o.frequency.value = base * ratio;
+      const e = ctx.createGain();
+      e.gain.setValueAtTime(0.0001, t);
+      e.gain.exponentialRampToValueAtTime(amp, t + 0.005);
+      e.gain.exponentialRampToValueAtTime(0.0001, t + dec);
+      o.connect(e).connect(g);
+      o.start(t);
+      o.stop(t + dec + 0.05);
+    }
+  };
   let nextCreak = 0;
   let nextBreath = 0;
 
@@ -418,6 +439,10 @@ export function createAbyssAudio() {
     }
     // ambience ducks to near-silence during the blackout before the scare
     master.gain.setTargetAtTime(0.8 * (1 - abyss.hush * 0.96), t, abyss.hush > 0.5 ? 0.08 : 0.4);
+    if (abyss.ping !== lastPing) {
+      lastPing = abyss.ping;
+      ping(t + 0.005);
+    }
     if (abyss.scare !== lastScare) {
       lastScare = abyss.scare;
       jumpscare(t + 0.005);
