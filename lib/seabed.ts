@@ -7,7 +7,8 @@ import * as THREE from "three";
  *  - the seabed of the abyss: a Dutch shipwreck, a cannon, boulders and a shell
  * Each model is fetched only when the camera gets near its depth.
  */
-const BASE = "/models/polyhaven/";
+/** Poly Haven models, optimised with gltf-transform (meshopt geometry, WebP textures). */
+const BASE = "/models/opt/";
 /** Put a Titanic wreck model here (GLB) and it replaces the stand-in wreck automatically. */
 const TITANIC = "/models/titanic/titanic.glb";
 /** Flip to true once the Titanic model file is in place. */
@@ -39,7 +40,7 @@ export const SEABED_Y = -186;
 export function createSeabed(scene: THREE.Scene, mobile: boolean) {
   const k = mobile ? 0.55 : 1; // pull things toward the centre on narrow screens
   const PROPS: Prop[] = [
-    { id: "marble_bust_01", size: 3, pos: [-5.5 * k, -27, 4], rot: [0.3, 0.8, -0.2], loadBelow: 10, float: true, tint: 0x9aa6b2 },
+    { id: "marble_bust_01", size: 3, pos: [6 * k, -27, 2], rot: [0.3, 0.8, -0.2], loadBelow: 10, float: true, tint: 0x9aa6b2 },
     { id: "gothic_statue", size: 9, pos: [3 * k, -79, 4], rot: [0.15, -0.6, 0.4], loadBelow: -15, float: true, tint: 0xa4b4c2 },
     // a gas mask drifting up to the glass in the twilight, just before the plunge
     { id: "old_gas_mask", size: 3, pos: [1.8 * k, -59, -2], rot: [0.25, 0.15, -0.2], loadBelow: -10, float: true, approach: 6, tint: 0x9aa4ab },
@@ -49,7 +50,7 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean) {
     { id: "caged_hanging_light", size: 2.4, pos: [-3.5 * k, -154, 3], rot: [0, 0.4, 0], loadBelow: -60, swing: true, lamp: true },
     // THE WRECK — the only thing on the sea floor. Uses /models/titanic/titanic.glb when present
     // (drop a Titanic wreck model there), otherwise the Poly Haven Dutch ship stands in.
-    { id: "wreck", size: 70, pos: [-6 * k, SEABED_Y - 4, -70], rot: [0.05, 0.62, 0.16], loadBelow: -55, tint: 0x9aa6a8 },
+    { id: "wreck", size: 62, pos: [-6 * k, SEABED_Y - 4, -46], rot: [0.05, 0.62, 0.16], loadBelow: -55, tint: 0x9aa6a8 },
   ];
 
   const group = new THREE.Group();
@@ -99,7 +100,7 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean) {
   const live: Live[] = [];
   const state = new Map<string, "idle" | "loading" | "done">();
   let disposed = false;
-  let loaderP: Promise<typeof import("three/examples/jsm/loaders/GLTFLoader.js")> | null = null;
+  let loaderP: Promise<[typeof import("three/examples/jsm/loaders/GLTFLoader.js"), typeof import("three/examples/jsm/libs/meshopt_decoder.module.js")]> | null = null;
 
   const normalise = (src: THREE.Object3D, size: number) => {
     const box = new THREE.Box3().setFromObject(src);
@@ -195,10 +196,10 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean) {
 
   const load = (p: Prop) => {
     state.set(p.id, "loading");
-    loaderP ??= import("three/examples/jsm/loaders/GLTFLoader.js");
-    loaderP.then(({ GLTFLoader }) => {
+    loaderP ??= Promise.all([import("three/examples/jsm/loaders/GLTFLoader.js"), import("three/examples/jsm/libs/meshopt_decoder.module.js")]);
+    loaderP.then(([{ GLTFLoader }, { MeshoptDecoder }]) => {
       if (disposed) return;
-      const go = (url: string) => new GLTFLoader().load(url, (gltf) => {
+      const go = (url: string) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(url, (gltf) => {
         if (disposed) return;
         gltf.scene.traverse((o) => {
           const m = o as THREE.Mesh;
@@ -213,8 +214,8 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean) {
         for (const c of p.copies ?? []) place(normalise(gltf.scene.clone(true), c.size), c.pos, c.rot, false);
         state.set(p.id, "done");
       });
-      if (p.id !== "wreck") return go(`${BASE}${p.id}/${p.id}.gltf`);
-      go(HAS_TITANIC ? TITANIC : `${BASE}dutch_ship_medium/dutch_ship_medium.gltf`);
+      if (p.id !== "wreck") return go(`${BASE}${p.id}.glb`);
+      go(HAS_TITANIC ? TITANIC : `${BASE}dutch_ship_medium.glb`);
     });
   };
 

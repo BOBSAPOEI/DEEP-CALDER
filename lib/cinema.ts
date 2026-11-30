@@ -4,11 +4,13 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
+import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
+import { BokehPass } from "three/examples/jsm/postprocessing/BokehPass.js";
 
 /**
- * The "AI film" look, built in-house: bloom, then a final lens pass in display space —
- * chromatic aberration, teal/orange grade with an S-curve, lifted blacks, vignette,
- * animated film grain, a red pulse when the megalodon closes in and 2.39:1 letterbox bars.
+ * The film look, built in-house as one restrained lens pass (display space, after SMAA):
+ * chromatic aberration only at the screen edges (0.0006), a gentle grade with lifted blacks,
+ * vignette (0.35), soft-light film grain (0.03) at 24 fps, plus the megalodon's red pulse/flash.
  */
 const CinemaShader = {
   uniforms: {
@@ -16,7 +18,6 @@ const CinemaShader = {
     uTime: { value: 0 },
     uDeep: { value: 0 },
     uThreat: { value: 0 },
-    uBars: { value: 0 },
     uFlash: { value: 0 },
     uAspect: { value: 1 },
     uRes: { value: new THREE.Vector2(1, 1) },
@@ -27,7 +28,7 @@ const CinemaShader = {
   `,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uTime, uDeep, uThreat, uBars, uAspect, uFlash;
+    uniform float uTime, uDeep, uThreat, uAspect, uFlash;
     uniform vec2 uRes;
     varying vec2 vUv;
 
@@ -38,94 +39,101 @@ const CinemaShader = {
       vec2 c = uv - 0.5;
       float r2 = dot(c * vec2(uAspect, 1.0), c * vec2(uAspect, 1.0));
 
-      // subtle barrel distortion, like an anamorphic lens
-      uv = 0.5 + c * (1.0 + 0.018 * r2);
-
-      // chromatic aberration, stronger at the edges, when deep, and when the shark lunges
-      float ca = (0.0005 + 0.0008 * uDeep + 0.005 * uThreat + 0.03 * uFlash) * (0.2 + r2 * 2.0);
+      // chromatic aberration: 0.0006 at the edges only (0 at the centre); stronger only during the scare
+      float edge = smoothstep(0.08, 0.6, r2);
+      float ca = (0.0006 + 0.004 * uThreat + 0.03 * uFlash) * edge;
+      vec2 dir = normalize(c + 1e-5);
       vec3 col;
-      col.r = texture2D(tDiffuse, uv + c * ca).r;
+      col.r = texture2D(tDiffuse, uv + dir * ca).r;
       col.g = texture2D(tDiffuse, uv).g;
-      col.b = texture2D(tDiffuse, uv - c * ca).b;
+      col.b = texture2D(tDiffuse, uv - dir * ca).b;
 
-      // unsharp mask: restores micro-contrast lost to MSAA/bloom so textures read as HD
+      // light unsharp mask to keep texture micro-contrast after bloom
       vec2 px = 1.0 / uRes;
       vec3 blur = (texture2D(tDiffuse, uv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, uv - vec2(px.x, 0.0)).rgb
                  + texture2D(tDiffuse, uv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, uv - vec2(0.0, px.y)).rgb) * 0.25;
-      col = max(col + (col - blur) * 0.55, 0.0);
+      col = max(col + (col - blur) * 0.3, 0.0);
 
-      // grade: teal shadows, warm highlights, gentle S-curve, lifted blacks
+      // gentle grade: soft S-curve, cool shadows, lifted blacks
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(col, col * col * (3.0 - 2.0 * col), 0.32);
-      col += vec3(-0.006, 0.012, 0.018) * (1.0 - smoothstep(0.0, 0.45, l));
-      col += vec3(0.035, 0.016, -0.02) * smoothstep(0.45, 1.0, l);
-      col = col * 0.965 + vec3(0.008, 0.014, 0.018);
-      col = mix(vec3(l), col, 0.9 + 0.1 * (1.0 - uDeep)); // a touch desaturated in the deep
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.2);
+      col += vec3(-0.004, 0.006, 0.012) * (1.0 - smoothstep(0.0, 0.45, l));
+      col = col * 0.975 + vec3(0.006, 0.009, 0.012);
 
-      // vignette, deeper in the abyss; pulsing dark red when the megalodon is close
-      float vig = smoothstep(0.95, 0.18, r2);
-      col *= mix(1.0, vig, 0.42 + 0.4 * uDeep);
+      // vignette 0.35
+      float vig = smoothstep(0.95, 0.15, r2);
+      col *= mix(1.0, vig, 0.35);
+
+      // the megalodon: dark red pulse at the edges while it is close, a hard flash on impact
       float pulse = 0.65 + 0.35 * sin(uTime * 6.5);
-      col = mix(col, vec3(0.32, 0.0, 0.02), (1.0 - vig) * uThreat * 0.55 * pulse);
-
-      // jump-scare flash: a hard red-white hit that bleeds out from the centre
+      col = mix(col, vec3(0.32, 0.0, 0.02), (1.0 - vig) * uThreat * 0.5 * pulse);
       col = mix(col, vec3(1.0, 0.35, 0.3), uFlash * 0.4 * (0.5 + 0.5 * (1.0 - vig)));
       col += vec3(0.9, 0.12, 0.08) * uFlash * 0.35;
 
-      // film grain (luma-weighted, animated at 24 fps)
-      float f = floor(uTime * 24.0);
-      float g = hash(vUv * uRes + f) - 0.5;
-      col += g * (0.016 + 0.026 * uDeep) * (0.6 + 0.4 * (1.0 - l));
-
-      // 2.39:1 letterbox
-      float target = 1.0 / 2.39;
-      float current = 1.0 / uAspect;
-      // full 2.39:1 on landscape screens; on portrait phones just a thin band, so the picture is never crushed
-      float bar = min(max(0.0, (current - target) / current * 0.5), uAspect < 1.0 ? 0.06 : 0.5) * uBars;
-      float edge = smoothstep(bar, bar + 0.002, vUv.y) * smoothstep(bar, bar + 0.002, 1.0 - vUv.y);
-      col *= edge;
+      // film grain, soft-light blend at 0.03, re-seeded 24 times a second
+      float n = hash(vUv * uRes + floor(uTime * 24.0));
+      vec3 sl = mix(2.0 * col * n + col * col * (1.0 - 2.0 * n), sqrt(max(col, 0.0)) * (2.0 * n - 1.0) + 2.0 * col * (1.0 - n), step(0.5, n));
+      col = mix(col, sl, 0.03);
 
       gl_FragColor = vec4(col, 1.0);
     }
   `,
 };
 
+/** Quality ladder used by the adaptive controller (0 = lowest). */
+export type CinemaQuality = { dof: boolean };
+
 export function createCinema(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, initialPixelRatio: number) {
   let pixelRatio = initialPixelRatio;
-  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  // antialias:false on the context — SMAA does the edges, so no MSAA buffer here
+  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   const composer = new EffectComposer(renderer, target);
   composer.setPixelRatio(pixelRatio);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.35, 0.4, 0.86);
+  // light depth of field on the focus object (disabled on weak GPUs and with reduced motion)
+  const bokeh = new BokehPass(scene, camera, { focus: 14, aperture: 0.0012, maxblur: 0.0045 });
+  composer.addPass(bokeh);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.4, 0.4, 0.8);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  const smaa = new SMAAPass(1, 1);
+  composer.addPass(smaa);
   const lens = new ShaderPass(CinemaShader);
   composer.addPass(lens);
+  let w = 1;
+  let h = 1;
 
   return {
     setPixelRatio(pr: number) {
       pixelRatio = pr;
       composer.setPixelRatio(pr);
-    },
-    setSize(w: number, h: number) {
       composer.setSize(w, h);
-      bloom.setSize(w, h);
+      lens.uniforms.uRes.value.set(w * pr, h * pr);
+    },
+    setQuality(q: CinemaQuality) {
+      bokeh.enabled = q.dof;
+    },
+    setSize(nw: number, nh: number) {
+      w = nw;
+      h = nh;
+      composer.setSize(w, h);
       lens.uniforms.uAspect.value = w / h;
       lens.uniforms.uRes.value.set(w * pixelRatio, h * pixelRatio);
     },
-    render(o: { time: number; deep: number; threat: number; bars: number; dt: number; flash?: number }) {
+    render(o: { time: number; deep: number; threat: number; dt: number; flash?: number; focus?: number }) {
       lens.uniforms.uTime.value = o.time;
       lens.uniforms.uDeep.value = o.deep;
       lens.uniforms.uThreat.value = o.threat;
-      lens.uniforms.uBars.value = o.bars;
       lens.uniforms.uFlash.value = o.flash ?? 0;
-      bloom.strength = 0.3 + o.deep * 0.2;
+      if (o.focus !== undefined) (bokeh.uniforms as Record<string, { value: number }>).focus.value = o.focus;
       composer.render(o.dt);
     },
     dispose() {
       composer.dispose();
       target.dispose();
       bloom.dispose();
+      bokeh.dispose();
+      smaa.dispose();
     },
   };
 }

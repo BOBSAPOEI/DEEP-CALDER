@@ -16,7 +16,7 @@ export default function AboutPage() {
     <div className="page page-about">
       <AboutReveal />
       <section className="ab-hero" aria-labelledby="about-title">
-        <Image src="/about/hero.jpg" alt="A dark sea under a heavy violet sky" fill priority sizes="100vw" className="ab-hero-img" />
+        <Image src="/about/hero.jpg" alt="Dark, rippling water close up" fill priority sizes="100vw" className="ab-hero-img" />
         <div className="ab-shade" />
         <div className="ab-hbody">
           <div className="ab-g ab-hrow">
@@ -117,7 +117,7 @@ export default function AboutPage() {
           Bring us something worth diving for.
         </h2>
         <div className="ab-fr ab-tall" style={{ ...col("8/13"), aspectRatio: "573/836" }} data-reveal>
-          <Image src="/about/entrance.jpg" alt="A long, symmetrical corridor leading into the distance" fill sizes="(max-width: 640px) 100vw, 42vw" />
+          <Image src="/about/entrance.jpg" alt="A long escalator descending into a bright tunnel" fill sizes="(max-width: 640px) 100vw, 42vw" />
         </div>
         <div className="ab-clb" style={col("1/8")}>
           <p className="ab-t" data-reveal>

@@ -41,6 +41,7 @@ const snowVert = /* glsl */ `
   varying float vAlpha;
   varying float vDeep;
   varying float vSeed;
+  varying float vSoft;
   void main() {
     vSeed = aSeed;
     vec3 p = position;
@@ -51,6 +52,8 @@ const snowVert = /* glsl */ `
     gl_Position = projectionMatrix * mv;
     gl_PointSize = aSize * uPixel * (24.0 / -mv.z);
     vAlpha = 0.35 + 0.65 * abs(sin(uTime * (0.6 + aSeed) + aSeed * 10.0));
+    // per-particle size/blur variety, plus out-of-focus softening away from ~17 units
+    vSoft = clamp(fract(aSeed * 7.31) * 0.45 + abs(-mv.z - 17.0) * 0.03, 0.0, 0.9);
     vDeep = clamp(-position.y / ${COLUMN.toFixed(1)}, 0.0, 1.0);
   }
 `;
@@ -58,9 +61,11 @@ const snowFrag = /* glsl */ `
   varying float vAlpha;
   varying float vDeep;
   varying float vSeed;
+  varying float vSoft;
   void main() {
     float d = length(gl_PointCoord - 0.5);
-    float a = smoothstep(0.5, 0.0, d);
+    float soft = vSoft;
+    float a = smoothstep(0.5, 0.5 * (1.0 - soft), d) * (1.0 - soft * 0.55);
     vec3 surface = vec3(0.86, 0.92, 1.0);
     vec3 glow = vSeed < 0.6 ? vec3(0.0, 0.94, 1.0) : (vSeed < 0.85 ? vec3(0.94, 0.24, 0.71) : vec3(0.78, 1.0, 0.24));
     vec3 col = mix(surface, glow, smoothstep(0.55, 0.85, vDeep));
@@ -221,14 +226,17 @@ export function Ocean() {
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
+      renderer = new THREE.WebGLRenderer({ canvas, alpha: false, antialias: false, powerPreference: "high-performance" });
     } catch {
       return; // no WebGL: the CSS water stays
     }
-    let dpr = Math.min(window.devicePixelRatio, mobile ? 1.75 : 2);
+    // DPR range [1, 2]: start at the device ratio (2 on Retina / 4K-class screens), let the monitor below adjust it
+    const DPR_MAX = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = mobile ? Math.min(DPR_MAX, 1.75) : DPR_MAX;
     renderer.setPixelRatio(dpr);
     renderer.setClearColor(0x000000, 1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     const scene = new THREE.Scene();
@@ -265,7 +273,7 @@ export function Ocean() {
     scene.add(sharkLight);
 
     // Marine snow
-    const COUNT = mobile ? 1800 : 3600;
+    const COUNT = reduced ? 1200 : mobile ? 1800 : 3600;
     const pos = new Float32Array(COUNT * 3);
     const size = new Float32Array(COUNT);
     const seed = new Float32Array(COUNT);
@@ -432,8 +440,9 @@ export function Ocean() {
       mouse.tx = (e.clientX / window.innerWidth) * 2 - 1;
       mouse.ty = (e.clientY / window.innerHeight) * 2 - 1;
     };
-    let baseFov = 45;
-    let fov = 45;
+    let baseFov = 38;
+    let fov = 38;
+    const BASE_Z = 17; // pulled back to keep the old framing with the longer lens
     // Perlin-ish 1D noise for the handheld camera
     const n1 = (x: number) => Math.sin(x) * 0.5 + Math.sin(x * 2.17 + 1.3) * 0.3 + Math.sin(x * 4.73 + 2.1) * 0.2;
     const resize = () => {
@@ -441,7 +450,9 @@ export function Ocean() {
       const h = window.innerHeight;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      baseFov = w < 700 ? 62 : 45;
+      // ~45 mm lens: 38° vertical on landscape; on portrait screens hold the same horizontal angle (capped)
+      const aspect = w / h;
+      baseFov = aspect >= 1 ? 38 : Math.min(64, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(19)) * 1.55 / aspect)));
       camera.fov = baseFov;
       camera.updateProjectionMatrix();
       cinema.setSize(w, h);
@@ -463,32 +474,61 @@ export function Ocean() {
     };
     document.addEventListener("visibilitychange", onVis);
 
-    // adaptive resolution: if the first seconds run below ~40 fps, step the pixel ratio down once
-    let fpsFrames = 0;
-    let fpsTime = 0;
-    let adapted = false;
+    // performance monitor (like drei's PerformanceMonitor): 1 s windows; two windows under 50 fps step
+    // quality down (DOF off first, then DPR −0.25 down to 1); four windows at ≥ 58 fps step it back up
+    const dofAllowed = !reduced && !mobile;
+    let dof = dofAllowed;
+    cinema.setQuality({ dof });
+    let winFrames = 0;
+    let winTime = 0;
+    let lowRuns = 0;
+    let highRuns = 0;
+    const applyDpr = (v: number) => {
+      dpr = Math.round(v * 4) / 4;
+      renderer.setPixelRatio(dpr);
+      cinema.setPixelRatio(dpr);
+      snowMat.uniforms.uPixel.value = dpr;
+      resize();
+      document.documentElement.dataset.dpr = String(dpr);
+    };
+    document.documentElement.dataset.dpr = String(dpr);
     const loop = () => {
       if (!visible) return;
       const rawDt = clock.getDelta();
       const dt = Math.min(rawDt, 0.05);
-      if (!adapted && clock.elapsedTime > 4) {
-        fpsFrames++;
-        fpsTime += rawDt;
-        if (fpsTime > 3) {
-          adapted = true;
-          if (fpsFrames / fpsTime < 28 && dpr > 1.5) {
-            dpr = 1.5;
-            renderer.setPixelRatio(dpr);
-            cinema.setPixelRatio(dpr);
-            resize();
+      if (clock.elapsedTime > 3 && !document.querySelector(".loader")) {
+        winFrames++;
+        winTime += rawDt;
+        if (winTime >= 1) {
+          const fps = winFrames / winTime;
+          winFrames = 0;
+          winTime = 0;
+          if (fps < 50) {
+            highRuns = 0;
+            if (++lowRuns >= 2) {
+              lowRuns = 0;
+              if (dof) cinema.setQuality({ dof: (dof = false) });
+              else if (dpr > 1) applyDpr(Math.max(1, dpr - 0.25));
+            }
+          } else if (fps >= 58) {
+            lowRuns = 0;
+            if (++highRuns >= 4) {
+              highRuns = 0;
+              if (dpr < DPR_MAX) applyDpr(Math.min(DPR_MAX, dpr + 0.25));
+              else if (!dof && dofAllowed) cinema.setQuality({ dof: (dof = true) });
+            }
+          } else {
+            lowRuns = 0;
+            highRuns = 0;
           }
         }
       }
       const t = clock.elapsedTime * (reduced ? 0.2 : 1);
       // Lenis already smooths the scroll; follow it closely
       current += (progress() - current) * (1 - Math.pow(0.00002, dt));
-      mouse.x += (mouse.tx - mouse.x) * dt * 2;
-      mouse.y += (mouse.ty - mouse.y) * dt * 2;
+      // pointer parallax, damped (off with reduced motion)
+      mouse.x += ((reduced ? 0 : mouse.tx) - mouse.x) * dt * 2;
+      mouse.y += ((reduced ? 0 : mouse.ty) - mouse.y) * dt * 2;
 
       const p = current;
       const m = depthAt(p);
@@ -508,7 +548,7 @@ export function Ocean() {
       // handheld drift
       const hx = n1(t * 0.55) * 0.16;
       const hy = n1(t * 0.71 + 7) * 0.11;
-      const camZ = 14 + (1 - push) * 10 - vertigo * 6;
+      const camZ = BASE_Z + (1 - push) * 10 - vertigo * 6;
       camera.position.set(mouse.x * 0.7 + arc + hx, camY + hy, camZ);
       camera.lookAt(mouse.x * 0.2 + arc * 0.6, camY - down - mouse.y * 0.3, 0);
       camera.rotateZ(n1(t * 0.33 + 3) * 0.012);
@@ -526,7 +566,7 @@ export function Ocean() {
       sun.intensity = 2.6 * Math.max(0.12, sunny);
       ambient.intensity = 0.25 + 0.45 * sunny;
       fog.color.setRGB(0.01 * sunny + 0.0006 * (1 - sunny), 0.03 * sunny + 0.0018 * (1 - sunny), 0.06 * sunny + 0.0019 * (1 - sunny));
-      fog.density = 0.02 - (1 - sunny) * 0.009;
+      fog.density = 0.011 + (1 - sunny) * 0.006; // thicker the deeper you go
 
       // ice
       for (const ice of ices) {
@@ -644,8 +684,8 @@ export function Ocean() {
       }
       if ((threat > 0.5 || flash > 0) && !reduced) {
         const k = Math.max((threat - 0.5) * 0.2, flash * 1.1);
-        camera.position.x += (Math.random() - 0.5) * k;
-        camera.position.y += (Math.random() - 0.5) * k;
+        camera.position.x += n1(t * 23.0) * k;
+        camera.position.y += n1(t * 19.0 + 5.0) * k;
       }
 
       const [top, bot] = seaAt(m);
@@ -654,8 +694,9 @@ export function Ocean() {
       // hero wordmark: fades in with the push-in, sinks away with the hero
 
       // letterbox bars come down for the plunge and the abyss, lift for the finale
-      const bars = 0; // full-bleed: no letterbox bars
-      cinema.render({ time: t, deep: 1 - sunny, threat, bars, dt, flash });
+      // depth of field focuses on the megalodon when it's near, otherwise on the scene plane
+      const focus = threat > 0.05 ? shark.root.position.distanceTo(camera.position) : camera.position.z;
+      cinema.render({ time: t, deep: 1 - sunny, threat, dt, flash, focus });
       raf = requestAnimationFrame(loop);
     };
     loop();

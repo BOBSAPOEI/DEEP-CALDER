@@ -164,9 +164,9 @@ export function createMegalodon(L = 14) {
 
   // Shark as GLB (rig + swim clip + embedded textures), converted from the supplied FBX so no external
   // .tga lookups happen. Materials are upgraded in place: physical skin, then a 4K skin once it's built.
-  import("three/examples/jsm/loaders/GLTFLoader.js").then(({ GLTFLoader }) => {
+  Promise.all([import("three/examples/jsm/loaders/GLTFLoader.js"), import("three/examples/jsm/libs/meshopt_decoder.module.js")]).then(([{ GLTFLoader }, { MeshoptDecoder }]) => {
     if (disposed) return;
-    new GLTFLoader().load(BASE + "megalodon.glb", (gltf) => {
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load("/models/opt/megalodon.glb", (gltf) => {
       if (disposed) return;
       const scene = gltf.scene;
       let skin: THREE.MeshPhysicalMaterial | null = null;

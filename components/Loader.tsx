@@ -44,7 +44,7 @@ export function Loader() {
       if (shown >= 1 && el > 900) {
         setPhase("lift");
         setLoaded(true);
-        setTimeout(() => setPhase("off"), 1100);
+        setTimeout(() => setPhase("off"), 1300);
         return;
       }
       raf = requestAnimationFrame(tick);

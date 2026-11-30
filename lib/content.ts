@@ -1,9 +1,9 @@
 export const SITE = {
   name: "Calder",
-  email: "hello@calder.studio" /* TODO: ganti dengan email asli */,
+  email: "hello@calders.club",
   socials: [
-    { label: "Instagram", href: "" /* TODO: full profile URL — hidden while empty */ },
-    { label: "TikTok", href: "" /* TODO: full profile URL — hidden while empty */ },
+    { label: "Instagram", href: "https://www.instagram.com/calders.club/" },
+    { label: "TikTok", href: "https://www.tiktok.com/@calders.club" },
   ],
   legal: ["Legal notice", "Privacy", "Cookies", "Credits"],
 };
@@ -75,10 +75,6 @@ export const PROJECTS: {
   bg: string;
   featured: boolean;
 }[] = [
-  { slug: "abyssal-atlas", name: "Abyssal Atlas", tagline: "An interactive map of the deep ocean", type: "Immersive web", tags: ["web"], year: 2026, bg: "#0e2233", featured: true },
-  { slug: "medusa", name: "Medusa", tagline: "Bioluminescent skincare, lit from within", type: "E-commerce / Immersive web", tags: ["shop", "web"], year: 2026, bg: "#123a5c", featured: true },
-  { slug: "black-tide", name: "Black Tide", tagline: "A night-diving school on the Atlantic coast", type: "Website", tags: ["site"], year: 2026, bg: "#151a24", featured: true },
-  { slug: "halcyon", name: "Halcyon", tagline: "Freediving gear for the quiet below", type: "E-commerce", tags: ["shop", "site"], year: 2026, bg: "#0b2a33", featured: true },
-  { slug: "riftline", name: "Riftline", tagline: "A label for slow, heavy music", type: "Website", tags: ["site"], year: 2026, bg: "#1b2030", featured: false },
-  { slug: "undertow", name: "Undertow", tagline: "A documentary series about the deep", type: "Immersive web", tags: ["web"], year: 2026, bg: "#0f3b3a", featured: false },
+  { slug: "riftline", name: "Riftline", tagline: "A label for slow, heavy music", type: "Website", tags: ["site"], year: 2026, bg: "#1b2030", featured: true },
+  { slug: "undertow", name: "Undertow", tagline: "A documentary series about the deep", type: "Immersive web", tags: ["web"], year: 2026, bg: "#0f3b3a", featured: true },
 ];

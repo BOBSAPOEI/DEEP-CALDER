@@ -1640,7 +1640,7 @@ html.lenis body {
 
 /* ── Home: scroll-driven dive (fixed layers, see lib/dive.ts) ───────────── */
 .dive-track {
-  height: 1300vh;
+  height: 1150vh;
 }
 .home > .hero,
 .home > .chapter,
@@ -2253,4 +2253,24 @@ body,
 }
 .lg-contact a {
   color: var(--ink);
+}
+
+/* manifesto words rise out of a mask (GSAP drives the inner <i>) */
+.mf-w {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  padding-bottom: 0.08em;
+}
+.mf-w > i {
+  display: inline-block;
+  font-style: normal;
+}
+/* preloader: fades out over 1.2 s instead of sliding */
+.loader {
+  transition: opacity 1.2s var(--ease-ui);
+}
+.loader.is-lifting {
+  transform: none;
+  opacity: 0;
 }

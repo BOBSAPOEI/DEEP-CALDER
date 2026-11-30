@@ -1,25 +1,5 @@
 [
  {
-  "file": "/work/abyssal-atlas.jpg",
-  "author": "Tim Marshall",
-  "source": "https://unsplash.com/photos/yEOCA6oiVqg"
- },
- {
-  "file": "/work/medusa.jpg",
-  "author": "Marat Gilyadzinov",
-  "source": "https://unsplash.com/photos/wpTWYBll4_w"
- },
- {
-  "file": "/work/black-tide.jpg",
-  "author": "Kundan Ramisetti",
-  "source": "https://unsplash.com/photos/OODWPtfXAF0"
- },
- {
-  "file": "/work/halcyon.jpg",
-  "author": "Jacob Walti",
-  "source": "https://unsplash.com/photos/yxvKH7N8aso"
- },
- {
   "file": "/work/riftline.jpg",
   "author": "Jeremy Thomas",
   "source": "https://unsplash.com/photos/rMmibFe4czY"
@@ -31,8 +11,8 @@
  },
  {
   "file": "/about/hero.jpg",
-  "author": "Yuriy Khimanin",
-  "source": "https://unsplash.com/photos/o4H20aIIAt8"
+  "author": "Griffin Keller",
+  "source": "https://unsplash.com/photos/-mNvCsNlsSE"
  },
  {
   "file": "/about/origins.jpg",
@@ -51,7 +31,7 @@
  },
  {
   "file": "/about/entrance.jpg",
-  "author": "Erez Attias",
-  "source": "https://unsplash.com/photos/KqVHRmHVwwM"
+  "author": "Sam X",
+  "source": "https://unsplash.com/photos/ko-wCySsj-I"
  }
 ]

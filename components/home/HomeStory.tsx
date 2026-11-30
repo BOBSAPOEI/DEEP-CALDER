@@ -2,10 +2,11 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
+import gsap from "gsap";
 import { CHAPTERS, HERO, PROJECTS, SITE } from "@/lib/content";
-import { CHAPTER_SPAN, MANIFESTO_SPAN, SEG, SHOWCASE_SPAN, clamp01, smooth } from "@/lib/dive";
+import { CHAPTER_SPAN, MANIFESTO_SPAN, SEG, clamp01, showcaseSpan, smooth } from "@/lib/dive";
 import { useSite } from "../SiteProvider";
-import { InstagramIcon, MailIcon, TikTokIcon } from "../Icons";
+import { InstagramIcon, TikTokIcon } from "../Icons";
 import { Scramble } from "./Scramble";
 
 /** Twilight zone: one short lowercase line per screen. */
@@ -16,7 +17,8 @@ const MANIFESTO = [
   "you came this far. let's build what lives down here.",
 ];
 
-const SHOWCASE = PROJECTS.filter((p) => p.featured).slice(0, 4);
+const SHOWCASE = PROJECTS.filter((p) => p.featured);
+const SHOWCASE_SPAN = showcaseSpan(SHOWCASE.length);
 
 /** Opacity of a window [a, b] with soft edges of width f. */
 // back-to-back fades: the outgoing message clears just as the next arrives (no stacked text)
@@ -50,6 +52,8 @@ export function HomeStory() {
   useEffect(() => {
     let raf = 0;
     let last = -2;
+    let lastMf = -2;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const tick = () => {
       const max = document.documentElement.scrollHeight - window.innerHeight;
       const p = max > 0 ? clamp01(window.scrollY / max) : 0;
@@ -79,19 +83,23 @@ export function HomeStory() {
         setActive(act);
       }
 
-      // manifesto — twilight zone, revealed word by word
+      // manifesto — twilight zone: each line fades in with its screen; its words rise in with GSAP (expo.out, 0.9 s)
+      let mfOn = -1;
       mfLines.current.forEach((el, i) => {
         const a = SEG.manifesto[0] + i * MANIFESTO_SPAN;
         const o = windowed(p, a, a + MANIFESTO_SPAN, MANIFESTO_SPAN * 0.12);
         setLayer(el, o);
-        if (!el) return;
-        const tl = clamp01((p - a) / (MANIFESTO_SPAN * 0.55));
-        const words = el.children;
-        for (let w = 0; w < words.length; w++) {
-          const wo = smooth(w / words.length - 0.1, (w + 1) / words.length, tl);
-          (words[w] as HTMLElement).style.opacity = String(0.12 + wo * 0.88);
-        }
+        if (o > 0.5) mfOn = i;
       });
+      if (mfOn !== lastMf) {
+        lastMf = mfOn;
+        const el = mfOn >= 0 ? mfLines.current[mfOn] : null;
+        if (el) {
+          const words = el.querySelectorAll<HTMLElement>(".mf-w > i");
+          if (reduced) gsap.set(words, { yPercent: 0, opacity: 1 });
+          else gsap.fromTo(words, { yPercent: 110, opacity: 0 }, { yPercent: 0, opacity: 1, duration: 0.9, ease: "expo.out", stagger: 0.04, overwrite: true });
+        }
+      }
 
       // showcase — midnight zone, one project per screen
       shows.current.forEach((el, i) => {
@@ -178,7 +186,9 @@ export function HomeStory() {
           <p key={i} className="mf-line" ref={(el) => void (mfLines.current[i] = el)} aria-label={line}>
             {line.split(" ").map((w, k) => (
               <span key={k} aria-hidden="true">
-                {w}{" "}
+                <span className="mf-w">
+                  <i>{w}</i>
+                </span>{" "}
               </span>
             ))}
           </p>
@@ -232,11 +242,6 @@ export function HomeStory() {
               </a>
             </li>
           ) : null}
-          <li>
-            <a href={`mailto:${SITE.email}`} aria-label="Email">
-              <MailIcon />
-            </a>
-          </li>
         </ul>
         <footer className="site-footer">
           © 2026 Calder · <a href="/legal">Legal notice</a> · <a href="/privacy">Privacy</a> · <a href="/cookies">Cookies</a> · <a href="/credits">Credits</a>

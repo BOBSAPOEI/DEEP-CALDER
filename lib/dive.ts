@@ -2,27 +2,27 @@
  * The dive timeline: one scroll progress value (0 → 1) drives every layer of the home page.
  * Every stretch of scroll has one message on screen, and the depth climbs through each zone in turn.
  *
- *   hero       0.00 – 0.05     0 m          wordmark
- *   chapters   0.05 – 0.32     0 → 200 m    sunlight zone: surface / pressure / descent
- *   manifesto  0.32 – 0.52     200 → 1,000  twilight zone: four lines, one per screen
- *   showcase   0.52 – 0.80     1,000 → 4,000 midnight zone: four projects, one per screen
- *   abyss      0.80 – 0.90     4,000 → 4,500 the wreck, the megalodon
- *   finale     0.90 – 1.00     4,500 → 4,800 "Start your project"
+ *   hero       0.00 – 0.05     0 m           wordmark
+ *   chapters   0.05 – 0.33     0 → 200 m     sunlight zone: surface / pressure / descent
+ *   manifesto  0.33 – 0.55     200 → 1,000   twilight zone: four lines, one per screen
+ *   showcase   0.55 – 0.73     1,000 → 4,000 midnight zone: the featured projects, one per screen
+ *   abyss      0.73 – 0.88     4,000 → 4,500 the wreck, the megalodon
+ *   finale     0.88 – 1.00     4,500 → 4,800 "Start your project"
  */
 export const SEG = {
   hero: [0, 0.05],
-  chapters: [0.05, 0.32],
-  manifesto: [0.32, 0.52],
-  showcase: [0.52, 0.8],
-  abyss: [0.8, 0.9],
-  finale: [0.9, 1],
+  chapters: [0.05, 0.33],
+  manifesto: [0.33, 0.55],
+  showcase: [0.55, 0.73],
+  abyss: [0.73, 0.88],
+  finale: [0.88, 1],
 } as const;
 
 export const CHAPTER_SPAN = (SEG.chapters[1] - SEG.chapters[0]) / 3;
 export const MANIFESTO_BLOCKS = 4;
 export const MANIFESTO_SPAN = (SEG.manifesto[1] - SEG.manifesto[0]) / MANIFESTO_BLOCKS;
-export const SHOWCASE_ITEMS = 4;
-export const SHOWCASE_SPAN = (SEG.showcase[1] - SEG.showcase[0]) / SHOWCASE_ITEMS;
+/** span of one showcase item, from the number of featured projects */
+export const showcaseSpan = (items: number) => (SEG.showcase[1] - SEG.showcase[0]) / Math.max(1, items);
 
 export const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;

@@ -17,7 +17,7 @@ export function DepthMeter() {
   }
 
   return (
-    <div className={`depth ${p > 0.92 ? "is-off" : ""}`} aria-hidden="true">
+    <div className={`depth ${p > 0.9 ? "is-off" : ""}`} aria-hidden="true">
       <div className="depth-read">
         <div className="depth-num">
           {m.toLocaleString("en-US")}

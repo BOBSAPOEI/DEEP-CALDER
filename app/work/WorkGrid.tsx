@@ -47,7 +47,7 @@ export function WorkGrid() {
           All filters <i aria-hidden="true" />
         </button>
         <ul className="wk-fl">
-          {FILTERS.map((f) => {
+          {FILTERS.filter((f) => PROJECTS.some((p) => p.tags.includes(f.id))).map((f) => {
             const on = active.includes(f.id);
             const n = PROJECTS.filter((p) => p.tags.includes(f.id)).length;
             return (
@@ -95,6 +95,7 @@ export function WorkGrid() {
             </article>
           ))}
         </div>
+        {subs.length > 0 && (
         <div className="wk-subs">
           {subs.map((p) => (
             <article key={p.slug} className={`wk-it wk-ss ${match(p.tags) ? "" : "is-off"}`} data-reveal style={{ "--bg": p.bg } as React.CSSProperties}>
@@ -114,6 +115,7 @@ export function WorkGrid() {
             </article>
           ))}
         </div>
+        )}
       </div>
 
       <section className="wk-end" aria-label="Start your project">
