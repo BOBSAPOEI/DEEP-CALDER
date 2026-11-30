@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createMegalodon } from "@/lib/megalodon";
 import { createSeabed } from "@/lib/seabed";
 import { createBackdrop, createCinema, createHeroTitle } from "@/lib/cinema";
@@ -85,39 +86,93 @@ const rayFrag = /* glsl */ `
   }
 `;
 
-/** Faceted ice: a low-poly sphere with per-vertex jitter, stretched along one axis. */
+/**
+ * Ice chunk: a dense sphere sculpted by a dozen random cutting planes, like a block of broken ice —
+ * big flat facets, sharp ridges, an irregular silhouette — plus a whisper of noise so no facet is perfect.
+ */
 function crystalGeometry(r: number, seed: number, stretch: number) {
-  const g = new THREE.IcosahedronGeometry(r, 1);
+  const g = new THREE.IcosahedronGeometry(1, 5); // non-indexed: every facet keeps crisp, flat normals
   const pos = g.attributes.position as THREE.BufferAttribute;
-  const map = new Map<string, number>();
   let s = seed;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const planes: { n: THREE.Vector3; d: number }[] = [];
+  const count = 10 + Math.floor(rnd() * 5);
+  for (let i = 0; i < count; i++) {
+    const n = new THREE.Vector3(rnd() * 2 - 1, (rnd() * 2 - 1) * 1.2, rnd() * 2 - 1).normalize();
+    planes.push({ n, d: 0.4 + rnd() * 0.26 }); // many deep cuts → flat, angular facets all round
+  }
+  const v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
-    const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
-    let k = map.get(key);
-    if (k === undefined) {
-      k = 0.78 + rnd() * 0.42;
-      map.set(key, k);
+    v.fromBufferAttribute(pos, i);
+    for (const p of planes) {
+      const k = v.dot(p.n);
+      if (k > p.d) v.addScaledVector(p.n, p.d - k);
     }
-    pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * k * stretch, pos.getZ(i) * k);
+    const wob = 1 + Math.sin(v.x * 7.1 + seed) * Math.sin(v.y * 6.3) * Math.sin(v.z * 5.7 + seed) * 0.025;
+    pos.setXYZ(i, v.x * r * wob, v.y * r * stretch * wob, v.z * r * wob);
   }
   g.computeVertexNormals();
   return g;
 }
 
-/** Soft white "cloud" caught inside the ice. */
-function glowTexture() {
+/** The milky, frozen cloud trapped inside the ice. */
+function coreGeometry(r: number, seed: number, stretch: number) {
+  let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, 4);
+  g.deleteAttribute("normal");
+  g.deleteAttribute("uv");
+  g = mergeVertices(g);
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n = Math.sin(v.x * 3.1 + seed) * Math.cos(v.y * 2.7) * 0.28 + Math.sin(v.z * 5.3 + v.x * 2.1 + seed) * 0.16;
+    const k = r * (0.3 + n * 0.8);
+    // off-centre and flattened, like a cloud frozen in one side of the block
+    pos.setXYZ(i, v.x * k * 0.8 + r * 0.08, v.y * k * stretch * 0.95 - r * 0.06, v.z * k * 0.5);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Frost: fine scratches and pitting as a tiling normal map (keeps the facets from looking like plastic). */
+function frostNormalMap() {
+  const N = 256;
+  const h = new Float32Array(N * N);
+  let s = 4242;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < h.length; i++) h[i] = rnd() * 0.35;
+  for (let k = 0; k < 140; k++) {
+    // scratches
+    let x = rnd() * N;
+    let y = rnd() * N;
+    const a = rnd() * Math.PI;
+    const len = 10 + rnd() * 70;
+    for (let t = 0; t < len; t++) {
+      x += Math.cos(a);
+      y += Math.sin(a);
+      h[(((y | 0) + N) % N) * N + (((x | 0) + N) % N)] += 0.9;
+    }
+  }
   const c = document.createElement("canvas");
-  c.width = c.height = 128;
+  c.width = c.height = N;
   const g = c.getContext("2d")!;
-  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grd.addColorStop(0, "rgba(255,255,255,0.95)");
-  grd.addColorStop(0.35, "rgba(225,235,255,0.55)");
-  grd.addColorStop(1, "rgba(200,220,255,0)");
-  g.fillStyle = grd;
-  g.fillRect(0, 0, 128, 128);
+  const img = g.createImageData(N, N);
+  const at = (x: number, y: number) => h[((y + N) % N) * N + ((x + N) % N)];
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const dx = (at(x + 1, y) - at(x - 1, y)) * 1.4;
+      const dy = (at(x, y + 1) - at(x, y - 1)) * 1.4;
+      const l = Math.hypot(dx, dy, 1);
+      const o = (y * N + x) * 4;
+      img.data[o] = (-dx / l) * 127 + 128;
+      img.data[o + 1] = (-dy / l) * 127 + 128;
+      img.data[o + 2] = (1 / l) * 127 + 128;
+      img.data[o + 3] = 255;
+    }
+  g.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(3, 3);
   return t;
 }
 
@@ -220,27 +275,32 @@ export function Ocean() {
       scene.add(r);
     }
 
-    // Ice crystals: the hero one in front of the wordmark, then a field of them down the sunlight zone
-    const glow = glowTexture();
+    // Ice crystals: the hero one in front of the wordmark, then a field of them down the sunlight zone.
+    // Real refraction (transmission): the sea, light shafts and wordmark bend through the ice.
+    const frost = frostNormalMap();
     const iceMat = new THREE.MeshPhysicalMaterial({
-      color: 0x4e6584,
-      metalness: 0.2,
-      roughness: 0.12,
+      color: 0xffffff,
+      transmission: 1,
+      thickness: 2.4,
+      ior: 1.31,
+      roughness: 0.1,
+      metalness: 0,
+      attenuationColor: new THREE.Color(0x5f7fa8),
+      attenuationDistance: 2.1,
+      specularIntensity: 1,
       clearcoat: 1,
-      clearcoatRoughness: 0.06,
-      iridescence: 0.35,
-      iridescenceIOR: 1.35,
-      flatShading: true,
-      envMapIntensity: 1.1,
-      transparent: true,
-      opacity: 0.74,
-      depthWrite: false,
+      clearcoatRoughness: 0.08,
+      dispersion: 0.25,
+      normalMap: frost,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      envMapIntensity: 1.6,
     });
     const darkIceMat = iceMat.clone();
-    darkIceMat.color.set(0x1a2333);
-    darkIceMat.opacity = 0.92;
-    darkIceMat.envMapIntensity = 0.9;
-    darkIceMat.depthWrite = true;
+    darkIceMat.attenuationColor = new THREE.Color(0x1e2b40);
+    darkIceMat.attenuationDistance = 1.1;
+    darkIceMat.roughness = 0.2;
+    darkIceMat.envMapIntensity = 1.2;
+    const coreMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: new THREE.Color(0xf2f6ff), emissiveIntensity: 0.38 });
     type Ice = { g: THREE.Group; spin: THREE.Vector3; baseY: number; bob: number };
     const ices: Ice[] = [];
     const ICE = [
@@ -260,13 +320,10 @@ export function Ocean() {
     ];
     ICE.forEach(([x, y, z, r, st, core], i) => {
       const grp = new THREE.Group();
-      const mesh = new THREE.Mesh(crystalGeometry(r, 11 + i * 17, st), core ? iceMat : darkIceMat);
-      grp.add(mesh);
-      if (core) {
-        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }));
-        sp.scale.set(r * 0.95, r * 1.15 * st, 1);
-        grp.add(sp);
-      }
+      const body = new THREE.Group(); // spins as one: the ice and the cloud frozen inside it
+      body.add(new THREE.Mesh(crystalGeometry(r, 11 + i * 17, st), core ? iceMat : darkIceMat));
+      if (core) body.add(new THREE.Mesh(coreGeometry(r, 5 + i * 3, st), coreMat));
+      grp.add(body);
       grp.position.set(mobile ? x * 0.55 : x, y, z);
       scene.add(grp);
       ices.push({
@@ -465,7 +522,7 @@ export function Ocean() {
         if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
         else mat?.dispose();
       });
-      glow.dispose();
+      frost.dispose();
       env.dispose();
       pmrem.dispose();
       renderer.dispose();
