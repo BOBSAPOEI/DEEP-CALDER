@@ -8,8 +8,6 @@ import { useScrollProgress } from "../useScroll";
 export function DepthMeter() {
   const p = useScrollProgress();
   const m = Math.round(depthAt(p));
-  const digits = String(m).padStart(4, "0").split("");
-  const lead = digits.findIndex((d) => d !== "0");
 
   const ticks = [];
   const base = Math.floor(m / 100) * 100;
@@ -19,15 +17,10 @@ export function DepthMeter() {
   }
 
   return (
-    <div className={`depth ${p > 0.93 ? "is-off" : ""}`} aria-hidden="true">
+    <div className={`depth ${p > 0.92 ? "is-off" : ""}`} aria-hidden="true">
       <div className="depth-read">
         <div className="depth-num">
-          {digits.map((d, i) => (
-            <span key={i} className={lead === -1 || i < lead ? "is-dim" : ""}>
-              {i === 1 ? <i className="depth-sep">,</i> : null}
-              {d}
-            </span>
-          ))}
+          {m.toLocaleString("en-US")}
           <small>m</small>
         </div>
         <div className="depth-zone">{zoneFor(m)}</div>

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 const GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/<>+=*#サナミアカ";
 
 /** Decodes its text from random glyphs once scrolled into view. */
-export function Scramble({ text, className, as: Tag = "span" }: { text: string; className?: string; as?: "span" | "h2" | "p" }) {
+export function Scramble({ text, className, id, as: Tag = "span" }: { text: string; className?: string; id?: string; as?: "span" | "h2" | "p" }) {
   const ref = useRef<HTMLElement>(null);
   const [out, setOut] = useState(text);
 
@@ -44,7 +44,9 @@ export function Scramble({ text, className, as: Tag = "span" }: { text: string; 
   }, [text]);
 
   return (
-    <Tag ref={ref as never} className={className} aria-label={text}>
+    <Tag ref={ref as never} className={className} id={id}>
+      {/* real text for SSR, crawlers and screen readers; the scrambled copy is decoration */}
+      <span className="sr-only">{text}</span>
       <span aria-hidden="true">{out}</span>
     </Tag>
   );

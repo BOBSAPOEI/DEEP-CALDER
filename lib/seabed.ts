@@ -222,7 +222,8 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean) {
   let flick = 1;
   let flickT = 0;
   function update(camY: number, t: number, hush = 0) {
-    for (const p of PROPS) if (!state.has(p.id) && camY < p.loadBelow) load(p);
+    // everything starts loading up front, so the preloader covers it and nothing pops in mid-dive
+    for (const p of PROPS) if (!state.has(p.id)) load(p);
     if (t > flickT) {
       const r = Math.random();
       flick = r < 0.08 ? 0.02 : r < 0.3 ? 0.35 + Math.random() * 0.4 : 0.85 + Math.random() * 0.15;

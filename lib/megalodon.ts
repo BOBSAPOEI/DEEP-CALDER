@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
 /**
- * The megalodon: the rigged, animated shark model from /public/models/megalodon (FBX + textures).
+ * The megalodon: the rigged, animated shark model (GLB with embedded textures) from /public/models/megalodon.
  * Loads asynchronously; `root` is an empty group until the model arrives.
  * The model faces +X; `root` is set up to face +Z so it can be oriented with Object3D.lookAt().
  */
@@ -162,40 +162,58 @@ export function createMegalodon(L = 14) {
   const materials: THREE.Material[] = [];
   let model: THREE.Object3D | null = null;
 
-  const tl = new THREE.TextureLoader();
-  const tex = (file: string, srgb = true) => {
-    const t = tl.load(BASE + file);
-    // the model's UVs run outside 0–1, so the textures must repeat (clamping causes stripes)
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 8;
-    textures.push(t);
-    return t;
-  };
-
-  import("three/examples/jsm/loaders/FBXLoader.js").then(({ FBXLoader }) => {
+  // Shark as GLB (rig + swim clip + embedded textures), converted from the supplied FBX so no external
+  // .tga lookups happen. Materials are upgraded in place: physical skin, then a 4K skin once it's built.
+  import("three/examples/jsm/loaders/GLTFLoader.js").then(({ GLTFLoader }) => {
     if (disposed) return;
-    const manager = new THREE.LoadingManager();
-    // the FBX references .tga files on its author's disk; we supply the textures ourselves
-    manager.setURLModifier((url) => (/\.tga$/i.test(url) ? "data:," : url));
-    new FBXLoader(manager).load(BASE + "megalodon.fbx", (fbx) => {
+    new GLTFLoader().load(BASE + "megalodon.glb", (gltf) => {
       if (disposed) return;
-      const skin = new THREE.MeshPhysicalMaterial({
-        map: tex("greatwhiteshark_alt.jpg"),
-        normalMap: tex("greatwhiteshark_n.jpg", false),
-        normalScale: new THREE.Vector2(1.6, 1.6),
-        roughness: 0.5,
-        metalness: 0.02,
-        clearcoat: 0.45,
-        clearcoatRoughness: 0.38,
-        sheen: 0.2,
-        sheenColor: new THREE.Color("#5d7488"),
-        envMapIntensity: 0.25,
+      const scene = gltf.scene;
+      let skin: THREE.MeshPhysicalMaterial | null = null;
+      scene.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (!m.isMesh) return;
+        m.frustumCulled = false; // skinned bounds don't follow the animation
+        const up = (src: THREE.Material) => {
+          const s0 = src as THREE.MeshStandardMaterial;
+          for (const t of [s0.map, s0.normalMap]) if (t) t.wrapS = t.wrapT = THREE.RepeatWrapping; // UVs run outside 0–1
+          if (s0.map) s0.map.anisotropy = 8;
+          if (src.name === "skin") {
+            const p = new THREE.MeshPhysicalMaterial({
+              map: s0.map,
+              normalMap: s0.normalMap,
+              normalScale: new THREE.Vector2(1.6, 1.6),
+              roughness: 0.5,
+              metalness: 0.02,
+              clearcoat: 0.45,
+              clearcoatRoughness: 0.38,
+              sheen: 0.2,
+              sheenColor: new THREE.Color("#5d7488"),
+              envMapIntensity: 0.25,
+            });
+            skin = p;
+            materials.push(p);
+            return p;
+          }
+          if (src.name === "eye") {
+            s0.roughness = 0.03;
+            s0.envMapIntensity = 2;
+            s0.emissive = new THREE.Color("#3a0606");
+            s0.emissiveIntensity = 0.6;
+          }
+          materials.push(src);
+          return src;
+        };
+        m.material = Array.isArray(m.material) ? m.material.map(up) : up(m.material);
       });
-      // swap in the HD textures as soon as they are built (the originals show meanwhile)
+      scene.traverse((c) => {
+        const t = (c as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (t?.map) textures.push(t.map);
+      });
+
       hdSkin(window.innerWidth < 700 ? 2048 : 4096)
         .then(({ map, normalMap }) => {
-          if (disposed) {
+          if (disposed || !skin) {
             map.dispose();
             normalMap.dispose();
             return;
@@ -206,33 +224,20 @@ export function createMegalodon(L = 14) {
           textures.push(map, normalMap);
         })
         .catch(() => {});
-      const eye = new THREE.MeshPhysicalMaterial({ map: tex("greatwhiteshark_Eye.png"), roughness: 0.03, clearcoat: 1, envMapIntensity: 2, emissive: new THREE.Color("#3a0606"), emissiveIntensity: 0.6 });
-      const teeth = new THREE.MeshStandardMaterial({ map: tex("greatwhiteshark_teeth.png"), alphaTest: 0.35, roughness: 0.35, side: THREE.DoubleSide });
-      materials.push(skin, eye, teeth);
-
-      fbx.traverse((c) => {
-        const m = c as THREE.Mesh;
-        if (!m.isMesh) return;
-        m.frustumCulled = false; // skinned bounds don't follow the animation
-        const pick = (src: THREE.Material) => (/eye/i.test(src.name) ? eye : /teet/i.test(src.name) ? teeth : skin);
-        const old = m.material;
-        m.material = Array.isArray(old) ? old.map(pick) : pick(old);
-        (Array.isArray(old) ? old : [old]).forEach((x) => x.dispose());
-      });
 
       // centre and scale the model so it is L units long
-      const box = new THREE.Box3().setFromObject(fbx);
+      const box = new THREE.Box3().setFromObject(scene);
       const size = box.getSize(new THREE.Vector3());
       const center = box.getCenter(new THREE.Vector3());
       const k = L / Math.max(size.x, 0.001);
-      fbx.scale.setScalar(k);
-      fbx.position.set(-center.x * k, -center.y * k, -center.z * k);
-      holder.add(fbx);
-      model = fbx;
+      scene.scale.multiplyScalar(k);
+      scene.position.set(-center.x * k, -center.y * k, -center.z * k);
+      holder.add(scene);
+      model = scene;
 
-      if (fbx.animations.length) {
-        mixer = new THREE.AnimationMixer(fbx);
-        action = mixer.clipAction(fbx.animations[0]);
+      if (gltf.animations.length) {
+        mixer = new THREE.AnimationMixer(scene);
+        action = mixer.clipAction(gltf.animations[0]);
         action.play();
       }
     });

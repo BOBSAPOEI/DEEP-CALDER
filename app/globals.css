@@ -1897,14 +1897,360 @@ html.lenis body {
   color: var(--ice);
 }
 
-/* The wordmark is drawn inside the WebGL scene (lib/cinema.ts); the DOM copy stays for layout and screen readers. */
-.home > .hero .hero-mark {
-  opacity: 0 !important;
-}
 /* the sea gradient is rendered in WebGL now; keep a dark page behind the canvas */
 .home {
   background: #02050c;
 }
 .home > .hero {
   z-index: 3; /* the canvas is opaque now; the wordmark itself is in WebGL, the tagline sits on top */
+}
+
+/* ══ Redesign pass: one accent, HTML type, one message per screen ═══════════ */
+:root {
+  --bg: #03050a;
+  --ink: #eef2ff;
+  --accent: #2ee6c5;
+  --f-display: var(--font-display), "Inter Tight", var(--f-sans);
+}
+body,
+.home {
+  background: var(--bg);
+}
+/* the brand gradient stays on the logo only; every other accent is teal */
+.capsule-bar,
+.depth-cursor,
+.depth-cursor::before,
+.mf-dashes span.is-on {
+  background: var(--accent);
+}
+.cf-kick,
+.mf-title {
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: var(--accent);
+}
+.cf-chip.is-on,
+.cf-send {
+  background: var(--ink);
+  color: #05070c;
+}
+.cf-send:hover {
+  background: var(--accent);
+}
+.finale-cta span {
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: var(--accent);
+}
+.site-sound.is-on svg {
+  stroke: var(--accent);
+}
+
+/* preloader: wordmark in the middle */
+.loader {
+  background: var(--bg);
+}
+.loader-word {
+  font-family: var(--f-display);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  animation: none;
+}
+
+/* header capsule: label crossfades when it changes */
+.capsule-label {
+  display: inline-block;
+  animation: capsule-in 0.5s var(--expo) both;
+}
+@keyframes capsule-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(3px);
+  }
+}
+
+/* depth gauge: plain metres, tabular */
+.depth-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* hero: a single centred wordmark, HTML (crisp), above the 3D */
+.home > .hero {
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 var(--pad);
+}
+.home .hero-mark {
+  display: inline-flex;
+  align-items: flex-start;
+  margin: 0;
+  font-family: var(--f-display);
+  font-weight: 700;
+  font-size: clamp(84px, 15vw, 220px);
+  letter-spacing: -0.045em;
+  line-height: 0.86;
+  color: var(--ink);
+  background: none;
+  -webkit-text-fill-color: currentColor;
+}
+.home .hero-logo {
+  width: 0.2em;
+  height: auto;
+  margin: 0.04em 0 0 0.05em;
+  flex: none;
+  filter: none;
+}
+.home .hero-tag {
+  justify-items: center;
+  margin-top: clamp(20px, 3.5vh, 36px);
+  max-width: 40ch;
+}
+.home .hero-kick {
+  color: var(--accent);
+}
+.home .hero-line {
+  font-size: clamp(17px, 1.5vw, 22px);
+  color: #c4cddb;
+}
+
+/* chapters: bigger, readable copy */
+.home .chapter-title {
+  font-family: var(--f-display);
+  font-size: clamp(44px, 5.2vw, 84px);
+  letter-spacing: -0.04em;
+}
+.home .chapter-sub {
+  font-size: clamp(18px, 1.6vw, 24px);
+  color: #c0cad8;
+}
+.home .cl-phrase {
+  font-size: clamp(16px, 1.25vw, 19px);
+  color: #d4dbe6;
+}
+.home > .chapter {
+  width: min(640px, calc(100% - var(--pad) * 2 - 200px));
+}
+
+/* zone label */
+.home > .zone-label {
+  position: fixed;
+  left: var(--pad);
+  top: calc(var(--hdr-top) + 96px);
+  z-index: 3;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--accent);
+  opacity: 0;
+  transition: opacity 0.6s;
+}
+
+/* manifesto: one big lowercase line per screen, revealed word by word */
+.home > .manifesto {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  transform: none;
+  width: auto;
+  visibility: visible;
+  opacity: 1;
+  pointer-events: none;
+}
+.mf-line {
+  position: absolute;
+  left: var(--pad);
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: min(17ch, calc(100vw - var(--pad) * 2 - 160px));
+  font-family: var(--f-display);
+  font-weight: 500;
+  font-size: clamp(36px, 4.6vw, 68px);
+  letter-spacing: -0.035em;
+  line-height: 1.04;
+  color: var(--ink);
+  opacity: 0;
+  visibility: hidden;
+}
+.mf-line span {
+  transition: opacity 0.25s linear;
+}
+
+/* showcase: one project per screen, 16:9 */
+.home > .showcase {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.show {
+  position: absolute;
+  top: 50%;
+  right: var(--pad);
+  width: min(58vw, 980px);
+  display: grid;
+  gap: 18px;
+  opacity: 0;
+  visibility: hidden;
+}
+.show-media {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #0b1018;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+}
+.show-media img {
+  object-fit: cover;
+}
+.show-meta {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: baseline;
+  gap: 4px 18px;
+}
+.show-idx,
+.show-type {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--mist);
+}
+.show-name {
+  font-family: var(--f-display);
+  font-size: clamp(26px, 2.6vw, 40px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+.show-tag {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  color: #b4bfcf;
+  font-size: 15px;
+}
+.show-type {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+
+/* abyss: one line over the wreck */
+.home > .abyss-line {
+  position: fixed;
+  left: var(--pad);
+  bottom: clamp(48px, 12vh, 120px);
+  z-index: 3;
+  max-width: 16ch;
+  font-family: var(--f-display);
+  font-weight: 500;
+  font-size: clamp(32px, 4vw, 60px);
+  letter-spacing: -0.035em;
+  line-height: 1.04;
+  color: var(--ink);
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* finale: email + one small row of icons */
+.finale-cta {
+  font-family: var(--f-display);
+}
+.finale-mail {
+  margin: -24px 0 18px;
+  font-size: 16px;
+}
+.finale-mail a {
+  color: #c7d0dd;
+  text-decoration: none;
+}
+.finale-mail a:hover {
+  color: var(--accent);
+}
+.home .finale-soc {
+  position: static;
+  display: flex;
+  gap: 18px;
+  margin: 0 0 22px;
+}
+.home .finale-soc a {
+  width: 20px;
+  height: 20px;
+  color: #aab5c5;
+}
+.home .finale-soc a:hover {
+  color: var(--accent);
+}
+
+@media (max-width: 700px) {
+  .mf-line {
+    max-width: calc(100vw - var(--pad) * 2);
+    top: 42%;
+  }
+  .show {
+    right: auto;
+    left: var(--pad);
+    width: calc(100vw - var(--pad) * 2);
+  }
+  .show-meta {
+    grid-template-columns: 1fr auto;
+  }
+  .show-idx {
+    display: none;
+  }
+  .show-tag {
+    grid-column: 1 / -1;
+  }
+  .show-type {
+    grid-column: 2;
+  }
+  .home > .abyss-line {
+    bottom: 110px;
+  }
+}
+
+/* legal pages */
+.page-legal {
+  max-width: 900px;
+  padding-bottom: 16vh;
+}
+.page-legal .wk-h1 {
+  font-size: clamp(56px, 10vw, 140px);
+}
+.lg-updated {
+  margin: 18px 0 48px;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--mist);
+}
+.lg-block {
+  padding: 22px 0;
+  border-top: 1px solid var(--line);
+}
+.lg-block h2 {
+  font-size: 18px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+.lg-block p,
+.lg-contact {
+  color: var(--text-2);
+  line-height: 1.65;
+  max-width: 64ch;
+  margin-bottom: 10px;
+}
+.lg-contact a {
+  color: var(--ink);
 }

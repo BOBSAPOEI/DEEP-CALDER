@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createMegalodon } from "@/lib/megalodon";
 import { createSeabed } from "@/lib/seabed";
-import { createBackdrop, createCinema, createHeroTitle } from "@/lib/cinema";
+import { createBackdrop, createCinema } from "@/lib/cinema";
 import { abyss } from "@/lib/abyssState";
 import { WORLD, camYAt, depthAt, smooth } from "@/lib/dive";
 
@@ -240,8 +240,6 @@ export function Ocean() {
     // cinematic pipeline: the sea gradient and the hero wordmark live inside the render, so the lens pass grades everything
     const backdrop = createBackdrop();
     scene.add(backdrop.mesh);
-    const title = createHeroTitle();
-    scene.add(title.mesh);
     const cinema = createCinema(renderer, scene, camera, dpr);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -368,8 +366,8 @@ export function Ocean() {
     const ices: Ice[] = [];
     const ICE = [
       // x, y, z, radius, stretch, glowing core?
-      [0.6, -0.4, 3, 1.5, 1.35, 1],
-      [6.5, 3.4, -3, 0.6, 1.2, 0],
+      [6.2, 0.2, -2, 1.6, 1.35, 1], // hero crystal: to the right of the wordmark, never across it
+      [-7.5, 3.6, -5, 0.6, 1.2, 0],
       [-1.5, -9, 1, 1.9, 1.3, 1],
       [5.5, -11, -4, 0.8, 1.1, 0],
       [3.2, -18, 3.5, 2.6, 0.75, 1],
@@ -391,12 +389,14 @@ export function Ocean() {
       body.add(shell);
       if (core) body.add(new THREE.Mesh(coreGeometry(r, 5 + i * 3, st), coreMat));
       grp.add(body);
-      grp.position.set(mobile ? x * 0.55 : x, y, z);
+      // on phones the hero crystal floats above the wordmark instead of beside it
+      if (mobile && i === 0) grp.position.set(2.4, 6.6, -4);
+      else grp.position.set(mobile ? x * 0.55 : x, y, z);
       scene.add(grp);
       ices.push({
         g: grp,
         spin: new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.1 + Math.random() * 0.2, (Math.random() - 0.5) * 0.15),
-        baseY: y,
+        baseY: grp.position.y,
         bob: Math.random() * 6,
       });
     });
@@ -445,7 +445,6 @@ export function Ocean() {
       camera.fov = baseFov;
       camera.updateProjectionMatrix();
       cinema.setSize(w, h);
-      title.layout(camera, 14, baseFov);
     };
     resize();
     current = progress();
@@ -477,8 +476,8 @@ export function Ocean() {
         fpsTime += rawDt;
         if (fpsTime > 3) {
           adapted = true;
-          if (fpsFrames / fpsTime < 40 && dpr > 1.25) {
-            dpr = Math.max(1.25, dpr * 0.7);
+          if (fpsFrames / fpsTime < 28 && dpr > 1.5) {
+            dpr = 1.5;
             renderer.setPixelRatio(dpr);
             cinema.setPixelRatio(dpr);
             resize();
@@ -603,6 +602,7 @@ export function Ocean() {
       abyss.hush = hush;
 
       shark.root.position.set(sx, sy, sz);
+      shark.root.visible = !(finaleOn && scare.state !== "run");
       if (scare.state === "run" && (clock.elapsedTime - scare.t0) * slowScare < 1.6) {
         shark.root.lookAt(camera.position); // jaws first
       } else if (scare.state === "run") {
@@ -652,10 +652,9 @@ export function Ocean() {
       backdrop.set(top, bot);
 
       // hero wordmark: fades in with the push-in, sinks away with the hero
-      title.setOpacity(Math.min(1, Math.max(0, (clock.elapsedTime - 2.2) / 1.2)) * (1 - smooth(0.004, 0.05, p)));
 
       // letterbox bars come down for the plunge and the abyss, lift for the finale
-      const bars = smooth(0.45, 0.5, p) * (1 - smooth(0.9, 0.93, p));
+      const bars = 0; // full-bleed: no letterbox bars
       cinema.render({ time: t, deep: 1 - sunny, threat, bars, dt, flash });
       raf = requestAnimationFrame(loop);
     };
@@ -671,7 +670,6 @@ export function Ocean() {
       abyss.depth = 0;
       abyss.threat = 0;
       cinema.dispose();
-      title.dispose();
       scene.traverse((o) => {
         const mm = o as THREE.Mesh;
         mm.geometry?.dispose();

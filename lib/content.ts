@@ -2,8 +2,8 @@ export const SITE = {
   name: "Calder",
   email: "hello@calder.studio" /* TODO: ganti dengan email asli */,
   socials: [
-    { label: "Instagram", href: "https://instagram.com/" /* TODO */ },
-    { label: "TikTok", href: "https://tiktok.com/" /* TODO */ },
+    { label: "Instagram", href: "" /* TODO: full profile URL — hidden while empty */ },
+    { label: "TikTok", href: "" /* TODO: full profile URL — hidden while empty */ },
   ],
   legal: ["Legal notice", "Privacy", "Cookies", "Credits"],
 };
@@ -49,8 +49,6 @@ export const CHAPTERS = [
     ],
   },
 ];
-
-export const HELLO = ["Hello", "你好", "नमस्ते", "Hola", "مرحبا", "Olá", "নমস্কার", "Привет", "こんにちは", "Bonjour"];
 
 export const MAX_DEPTH = 4800;
 
