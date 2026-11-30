@@ -5,7 +5,7 @@ import { SITE } from "@/lib/content";
 import { useSite } from "./SiteProvider";
 
 const NEEDS = ["Immersive web", "Website", "E-commerce", "Film & AI"];
-const BUDGETS = ["Under €5k", "€5k–10k", "€10k–20k", "€20k+", "Not sure yet"];
+const BUDGETS = ["Under Rp 75M", "Rp 75–150M", "Rp 150–300M", "Rp 300M+", "Not sure yet"];
 const TIMELINES = ["As soon as possible", "1–3 months", "3–6 months", "Just exploring"];
 
 function Chips({
