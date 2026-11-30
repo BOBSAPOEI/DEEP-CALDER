@@ -1896,3 +1896,15 @@ html.lenis body {
 .cr-block a:hover {
   color: var(--ice);
 }
+
+/* The wordmark is drawn inside the WebGL scene (lib/cinema.ts); the DOM copy stays for layout and screen readers. */
+.home > .hero .hero-mark {
+  opacity: 0 !important;
+}
+/* the sea gradient is rendered in WebGL now; keep a dark page behind the canvas */
+.home {
+  background: #02050c;
+}
+.home > .hero {
+  z-index: 3; /* the canvas is opaque now; the wordmark itself is in WebGL, the tagline sits on top */
+}

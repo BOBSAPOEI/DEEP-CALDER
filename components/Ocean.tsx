@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { createMegalodon } from "@/lib/megalodon";
 import { createSeabed } from "@/lib/seabed";
+import { createBackdrop, createCinema, createHeroTitle } from "@/lib/cinema";
 import { abyss } from "@/lib/abyssState";
 import { WORLD, camYAt, depthAt, smooth } from "@/lib/dive";
 
@@ -122,11 +123,9 @@ function glowTexture() {
 
 export function Ocean() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const seaRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current!;
-    const sea = seaRef.current!;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const mobile = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 700;
 
@@ -138,7 +137,7 @@ export function Ocean() {
     }
     const dpr = Math.min(window.devicePixelRatio, mobile ? 1.5 : 1.75);
     renderer.setPixelRatio(dpr);
-    renderer.setClearColor(0x000000, 0);
+    renderer.setClearColor(0x000000, 1);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
 
@@ -147,6 +146,13 @@ export function Ocean() {
     scene.fog = fog;
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 260);
     camera.position.set(0, 0, 14);
+
+    // cinematic pipeline: the sea gradient and the hero wordmark live inside the render, so the lens pass grades everything
+    const backdrop = createBackdrop();
+    scene.add(backdrop.mesh);
+    const title = createHeroTitle();
+    scene.add(title.mesh);
+    const cinema = createCinema(renderer, scene, camera, Math.min(dpr, mobile ? 1.25 : 1.5));
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -296,13 +302,20 @@ export function Ocean() {
       mouse.tx = (e.clientX / window.innerWidth) * 2 - 1;
       mouse.ty = (e.clientY / window.innerHeight) * 2 - 1;
     };
+    let baseFov = 45;
+    let fov = 45;
+    // Perlin-ish 1D noise for the handheld camera
+    const n1 = (x: number) => Math.sin(x) * 0.5 + Math.sin(x * 2.17 + 1.3) * 0.3 + Math.sin(x * 4.73 + 2.1) * 0.2;
     const resize = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      camera.fov = w < 700 ? 62 : 45;
+      baseFov = w < 700 ? 62 : 45;
+      camera.fov = baseFov;
       camera.updateProjectionMatrix();
+      cinema.setSize(w, h);
+      title.layout(camera, 14, baseFov);
     };
     resize();
     current = progress();
@@ -335,8 +348,23 @@ export function Ocean() {
       const camY = camYAt(p);
       // in the abyss the camera tips down a little, so the wreck on the sea floor is in frame
       const down = smooth(-70, -150, camY) * 5.5;
-      camera.position.set(mouse.x * 0.7, camY, 14);
-      camera.lookAt(mouse.x * 0.2, camY - down - mouse.y * 0.3, 0);
+
+      // ── camera language ──
+      // intro push-in once the loader lifts
+      const intro = Math.min(1, Math.max(0, (clock.elapsedTime - 2.3) / 2.8));
+      const push = (1 - Math.pow(1 - intro, 3)) * (reduced ? 0 : 1);
+      // a slow arc through the chapters
+      const arc = Math.sin(Math.min(1, Math.max(0, camY / WORLD.chaptersEnd)) * Math.PI * 3) * 1.1;
+      // dolly zoom on the plunge: the camera pushes in while the lens widens (vertigo)
+      const dl = Math.min(1, Math.max(0, (camY - WORLD.chaptersEnd) / (WORLD.abyssTop - WORLD.chaptersEnd)));
+      const vertigo = Math.sin(dl * Math.PI) * (reduced ? 0 : 1);
+      // handheld drift
+      const hx = n1(t * 0.55) * 0.16;
+      const hy = n1(t * 0.71 + 7) * 0.11;
+      const camZ = 14 + (1 - push) * 10 - vertigo * 6;
+      camera.position.set(mouse.x * 0.7 + arc + hx, camY + hy, camZ);
+      camera.lookAt(mouse.x * 0.2 + arc * 0.6, camY - down - mouse.y * 0.3, 0);
+      camera.rotateZ(n1(t * 0.33 + 3) * 0.012);
 
       // light: sunlit near the top, dark below
       const sunny = 1 - smooth(-40, -110, camY); // 1 in the sunlight zone → 0 in the abyss
@@ -393,21 +421,28 @@ export function Ocean() {
       rim.position.set(6, camY - 2, 6);
       rim.intensity = 30 * (1 - threat * 0.8);
       ambient.intensity *= 1 - threat * 0.4;
+      // crash zoom as the megalodon lunges, plus the vertigo widening
+      const targetFov = baseFov + vertigo * 20 - Math.pow(threat, 2) * 9;
+      fov += (targetFov - fov) * (1 - Math.pow(threat > 0.5 ? 0.0005 : 0.02, dt));
+      if (Math.abs(camera.fov - fov) > 0.01) {
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+      }
       if (threat > 0.5 && !reduced) {
         const k = (threat - 0.5) * 0.2;
         camera.position.x += (Math.random() - 0.5) * k;
         camera.position.y += (Math.random() - 0.5) * k;
       }
 
-      // drive the CSS horror layer (vignette, grain, red pulse)
-      const rootStyle = document.documentElement.style;
-      rootStyle.setProperty("--deep", (1 - sunny).toFixed(3));
-      rootStyle.setProperty("--threat", threat.toFixed(3));
-
       const [top, bot] = seaAt(m);
-      sea.style.background = `linear-gradient(180deg, ${top} 0%, ${bot} 100%)`;
+      backdrop.set(top, bot);
 
-      renderer.render(scene, camera);
+      // hero wordmark: fades in with the push-in, sinks away with the hero
+      title.setOpacity(Math.min(1, Math.max(0, (clock.elapsedTime - 2.2) / 1.2)) * (1 - smooth(0.004, 0.05, p)));
+
+      // letterbox bars come down for the plunge and the abyss, lift for the finale
+      const bars = smooth(0.45, 0.5, p) * (1 - smooth(0.9, 0.93, p));
+      cinema.render({ time: t, deep: 1 - sunny, threat, bars, dt });
       raf = requestAnimationFrame(loop);
     };
     loop();
@@ -421,8 +456,8 @@ export function Ocean() {
       seabed.dispose();
       abyss.depth = 0;
       abyss.threat = 0;
-      document.documentElement.style.removeProperty("--deep");
-      document.documentElement.style.removeProperty("--threat");
+      cinema.dispose();
+      title.dispose();
       scene.traverse((o) => {
         const mm = o as THREE.Mesh;
         mm.geometry?.dispose();
@@ -439,7 +474,6 @@ export function Ocean() {
 
   return (
     <>
-      <div ref={seaRef} className="sea" aria-hidden="true" />
       <canvas ref={canvasRef} className="webgl" aria-hidden="true" />
     </>
   );
