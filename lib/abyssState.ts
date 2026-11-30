@@ -1,7 +1,11 @@
 /** Shared, frame-updated state between the WebGL dive and the audio engine. */
 export const abyss = {
-  /** scroll progress of the dive, 0 (surface) → 1 (abyss) */
+  /** 0 (surface) → 1 (4,800 m) */
   depth: 0,
   /** 0 → 1: how close the megalodon is to the viewer */
   threat: 0,
+  /** increments each time the megalodon jump scare fires (the audio engine listens for changes) */
+  scare: 0,
+  /** 1 during the blackout right before the scare (audio ducks to silence) */
+  hush: 0,
 };

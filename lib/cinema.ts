@@ -17,6 +17,7 @@ const CinemaShader = {
     uDeep: { value: 0 },
     uThreat: { value: 0 },
     uBars: { value: 0 },
+    uFlash: { value: 0 },
     uAspect: { value: 1 },
     uRes: { value: new THREE.Vector2(1, 1) },
   },
@@ -26,7 +27,7 @@ const CinemaShader = {
   `,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uTime, uDeep, uThreat, uBars, uAspect;
+    uniform float uTime, uDeep, uThreat, uBars, uAspect, uFlash;
     uniform vec2 uRes;
     varying vec2 vUv;
 
@@ -41,7 +42,7 @@ const CinemaShader = {
       uv = 0.5 + c * (1.0 + 0.018 * r2);
 
       // chromatic aberration, stronger at the edges, when deep, and when the shark lunges
-      float ca = (0.0005 + 0.0008 * uDeep + 0.005 * uThreat) * (0.2 + r2 * 2.0);
+      float ca = (0.0005 + 0.0008 * uDeep + 0.005 * uThreat + 0.03 * uFlash) * (0.2 + r2 * 2.0);
       vec3 col;
       col.r = texture2D(tDiffuse, uv + c * ca).r;
       col.g = texture2D(tDiffuse, uv).g;
@@ -66,6 +67,10 @@ const CinemaShader = {
       col *= mix(1.0, vig, 0.42 + 0.4 * uDeep);
       float pulse = 0.65 + 0.35 * sin(uTime * 6.5);
       col = mix(col, vec3(0.32, 0.0, 0.02), (1.0 - vig) * uThreat * 0.55 * pulse);
+
+      // jump-scare flash: a hard red-white hit that bleeds out from the centre
+      col = mix(col, vec3(1.0, 0.35, 0.3), uFlash * 0.4 * (0.5 + 0.5 * (1.0 - vig)));
+      col += vec3(0.9, 0.12, 0.08) * uFlash * 0.35;
 
       // film grain (luma-weighted, animated at 24 fps)
       float f = floor(uTime * 24.0);
@@ -108,11 +113,12 @@ export function createCinema(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       lens.uniforms.uAspect.value = w / h;
       lens.uniforms.uRes.value.set(w * pixelRatio, h * pixelRatio);
     },
-    render(o: { time: number; deep: number; threat: number; bars: number; dt: number }) {
+    render(o: { time: number; deep: number; threat: number; bars: number; dt: number; flash?: number }) {
       lens.uniforms.uTime.value = o.time;
       lens.uniforms.uDeep.value = o.deep;
       lens.uniforms.uThreat.value = o.threat;
       lens.uniforms.uBars.value = o.bars;
+      lens.uniforms.uFlash.value = o.flash ?? 0;
       bloom.strength = 0.3 + o.deep * 0.2;
       composer.render(o.dt);
     },

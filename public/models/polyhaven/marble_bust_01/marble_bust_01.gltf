@@ -75,17 +75,17 @@
     {
       "mimeType": "image/jpeg",
       "name": "marble_bust_01_nor_gl",
-      "uri": "textures/marble_bust_01_nor_gl_2k.jpg"
+      "uri": "textures/marble_bust_01_nor_gl_4k.jpg"
     },
     {
       "mimeType": "image/jpeg",
       "name": "marble_bust_01_diff",
-      "uri": "textures/marble_bust_01_diff_2k.jpg"
+      "uri": "textures/marble_bust_01_diff_4k.jpg"
     },
     {
       "mimeType": "image/jpeg",
       "name": "marble_bust_01_arm",
-      "uri": "textures/marble_bust_01_rough_2k.jpg"
+      "uri": "textures/marble_bust_01_rough_4k.jpg"
     }
   ],
   "accessors": [

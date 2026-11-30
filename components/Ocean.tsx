@@ -407,6 +407,12 @@ export function Ocean() {
     scene.add(shark.root);
     let sharkY = WORLD.abyssTop - 45; // waits below, rises into view on the plunge
     let theta = Math.PI * 0.85;
+    const scare = { state: "armed" as "armed" | "run" | "cool", t0: -100, fired: false };
+    // ?slowscare plays the jump scare in slow motion (for reviewing it frame by frame)
+    const slowScare = Number(new URLSearchParams(window.location.search).get("slowscare")) || 1;
+    let flash = 0;
+    const lastShark = new THREE.Vector3();
+    const fwd = new THREE.Vector3();
     const ahead = new THREE.Vector3();
     const RX = mobile ? 14 : 24;
     const RZ = mobile ? 20 : 26;
@@ -511,7 +517,7 @@ export function Ocean() {
       // light: sunlit near the top, dark below
       const sunny = 1 - smooth(-40, -110, camY); // 1 in the sunlight zone → 0 in the abyss
       snowMat.uniforms.uTime.value = t;
-      seabed.update(camY, t);
+      seabed.update(camY, t, abyss.hush);
       for (const r of rays) {
         r.material.uniforms.uTime.value = t;
         r.material.uniforms.uOpacity.value = 0.13 * sunny;
@@ -540,38 +546,104 @@ export function Ocean() {
       const target = camY > WORLD.chaptersEnd - 20 ? WORLD.abyssTop - 45 : finaleOn ? camY - 60 : zoneY - 2;
       sharkY += (target - sharkY) * (1 - Math.pow(finaleOn ? 0.01 : 0.15, dt));
       theta += dt * (0.3 + abyss.threat * 0.12) * (reduced ? 0.4 : 1);
-      const sx = Math.cos(theta) * RX;
-      const sz = CZ + Math.sin(theta) * RZ;
-      const sy = sharkY + Math.sin(theta * 2) * 3;
+      let sx = Math.cos(theta) * RX;
+      let sz = CZ + Math.sin(theta) * RZ;
+      let sy = sharkY + Math.sin(theta * 2) * 3;
+
+      // ── JUMP SCARE ── the first time we reach the abyss: the lights die, a beat of silence,
+      // then the megalodon comes out of the black straight at the lens, hits, and peels away past the camera.
+      const inAbyss = camY < WORLD.abyssTop + 3 && !finaleOn;
+      if (scare.state === "cool" && camY > WORLD.chaptersEnd && clock.elapsedTime - scare.t0 > 15) scare.state = "armed";
+      if (scare.state === "armed" && inAbyss && shark.ready() && !reduced) {
+        scare.state = "run";
+        scare.t0 = clock.elapsedTime;
+        scare.fired = false;
+        document.documentElement.dataset.scare = "run";
+      }
+      let hush = 0;
+      let lunge = 0;
+      if (scare.state === "run") {
+        const T = (clock.elapsedTime - scare.t0) * slowScare;
+        // the attack runs along the camera's line of sight, so it comes dead centre of frame
+        camera.getWorldDirection(fwd);
+        const at = (d: number, ox = 0, oy = 0) => {
+          sx = camera.position.x + fwd.x * d + ox;
+          sy = camera.position.y + fwd.y * d + oy;
+          sz = camera.position.z + fwd.z * d;
+        };
+        const NEAR = SHARK_L * 0.62; // snout just short of the lens
+        if (T < 0.95) {
+          // blackout: everything goes quiet and dark; the shark waits far out in front
+          hush = Math.min(1, T / 0.25);
+          at(90);
+        } else if (T < 1.6) {
+          // the rush: out of the black, accelerating straight down the lens; the room stays dark,
+          // only the shark's own cold light shows its snout and teeth coming
+          const k = Math.pow((T - 0.95) / 0.65, 1.7);
+          at(90 + (NEAR - 90) * k, 0.6 * k, -0.8 * k);
+          lunge = k;
+          hush = scare.fired ? 0 : 1;
+          if (!scare.fired && k > 0.82) {
+            scare.fired = true;
+            abyss.scare++;
+            flash = 1;
+          }
+        } else if (T < 2.7) {
+          // peel away up and to the left, past the camera, back into the dark
+          const k = (T - 1.6) / 1.1;
+          const e = 1 - Math.pow(1 - k, 2);
+          at(NEAR + 4 * e, (-RX - 0.6) * e, -0.8 + 9 * e);
+          lunge = 1 - e;
+        } else {
+          scare.state = "cool";
+          theta = Math.PI; // rejoin the orbit where the scare left it
+          document.documentElement.dataset.scare = "done";
+        }
+      }
+      abyss.hush = hush;
+
       shark.root.position.set(sx, sy, sz);
-      ahead.set(-Math.sin(theta) * RX, Math.cos(theta * 2) * 6 * 0.5, Math.cos(theta) * RZ).normalize();
-      shark.root.lookAt(ahead.add(shark.root.position));
-      shark.root.rotateZ(-Math.cos(theta) * 0.22);
+      if (scare.state === "run" && (clock.elapsedTime - scare.t0) * slowScare < 1.6) {
+        shark.root.lookAt(camera.position); // jaws first
+      } else if (scare.state === "run") {
+        ahead.set(sx - lastShark.x, sy - lastShark.y, sz - lastShark.z);
+        if (ahead.lengthSq() > 1e-6) shark.root.lookAt(ahead.normalize().add(shark.root.position));
+      } else {
+        ahead.set(-Math.sin(theta) * RX, Math.cos(theta * 2) * 6 * 0.5, Math.cos(theta) * RZ).normalize();
+        shark.root.lookAt(ahead.add(shark.root.position));
+        shark.root.rotateZ(-Math.cos(theta) * 0.22);
+      }
+      lastShark.set(sx, sy, sz);
       const dist = shark.root.position.distanceTo(camera.position);
-      const threat = THREE.MathUtils.clamp(1 - (dist - SHARK_L * 0.45) / (SHARK_L * 0.9), 0, 1);
+      const threat = Math.max(lunge, THREE.MathUtils.clamp(1 - (dist - SHARK_L * 0.45) / (SHARK_L * 0.9), 0, 1));
+      flash = Math.max(0, flash - dt * 1.8);
       shark.update(dt, threat);
       abyss.depth = Math.min(1, m / 4800);
       abyss.threat = threat;
 
-      deep.intensity = (1 - sunny) * 1.8;
+      const lit = 1 - hush * 0.92; // the blackout
+      deep.intensity = (1 - sunny) * 1.8 * lit + lunge * 1.2;
       deep.position.set(-6, camY + 20, 10);
       deep.target.position.set(0, camY, -10);
-      sharkLight.position.set(sx, sy + SHARK_L * 0.35, sz + 6);
-      sharkLight.intensity = (1 - sunny) * 42;
+      // in the rush the light rides just in front of the snout, so the face is what you see
+      if (lunge > 0 && scare.state === "run") sharkLight.position.copy(camera.position).addScaledVector(fwd, 2).add(new THREE.Vector3(0, 3, 0));
+      else sharkLight.position.set(sx, sy + SHARK_L * 0.35, sz + 6);
+      sharkLight.intensity = scare.state === "run" && lunge > 0 ? 220 : (1 - sunny) * 42 * lit;
+      sharkLight.distance = scare.state === "run" ? 140 : 45; // a headlamp that reaches the shark as it comes out of the dark
       torch.position.copy(camera.position);
-      torch.intensity = (1 - sunny) * 14 * (1 - threat * 0.4);
+      torch.intensity = ((1 - sunny) * 14 * (1 - threat * 0.4)) * lit + lunge * 30;
       rim.position.set(6, camY - 2, 6);
-      rim.intensity = 30 * (1 - threat * 0.8);
-      ambient.intensity *= 1 - threat * 0.4;
+      rim.intensity = 30 * (1 - threat * 0.8) * lit;
+      ambient.intensity *= (1 - threat * 0.4) * lit;
       // crash zoom as the megalodon lunges, plus the vertigo widening
-      const targetFov = baseFov + vertigo * 20 - Math.pow(threat, 2) * 9;
+      const targetFov = baseFov + vertigo * 20 - Math.pow(threat, 2) * 9 - lunge * 8;
       fov += (targetFov - fov) * (1 - Math.pow(threat > 0.5 ? 0.0005 : 0.02, dt));
       if (Math.abs(camera.fov - fov) > 0.01) {
         camera.fov = fov;
         camera.updateProjectionMatrix();
       }
-      if (threat > 0.5 && !reduced) {
-        const k = (threat - 0.5) * 0.2;
+      if ((threat > 0.5 || flash > 0) && !reduced) {
+        const k = Math.max((threat - 0.5) * 0.2, flash * 1.1);
         camera.position.x += (Math.random() - 0.5) * k;
         camera.position.y += (Math.random() - 0.5) * k;
       }
@@ -584,7 +656,7 @@ export function Ocean() {
 
       // letterbox bars come down for the plunge and the abyss, lift for the finale
       const bars = smooth(0.45, 0.5, p) * (1 - smooth(0.9, 0.93, p));
-      cinema.render({ time: t, deep: 1 - sunny, threat, bars, dt });
+      cinema.render({ time: t, deep: 1 - sunny, threat, bars, dt, flash });
       raf = requestAnimationFrame(loop);
     };
     loop();

@@ -38,19 +38,12 @@ export default function CreditsPage() {
             <span>Animated great white shark model supplied by the site owner (author credit to be added)</span>
           </li>
           {[
-            ["Dutch Ship Medium", "dutch_ship_medium"],
+            ["Dutch Ship Medium (stand-in wreck)", "dutch_ship_medium"],
             ["Gothic Statue", "gothic_statue"],
             ["Marble Bust 01", "marble_bust_01"],
-            ["Cannon 01", "cannon_01"],
-            ["Namaqualand Boulder 02", "namaqualand_boulder_02"],
-            ["Lambis Shell", "lambis_shell"],
             ["Old Gas Mask", "old_gas_mask"],
             ["Vintage Grandfather Clock 01", "vintage_grandfather_clock_01"],
             ["Caged Hanging Light", "caged_hanging_light"],
-            ["Large Iron Gate", "large_iron_gate"],
-            ["Wheelchair 01", "wheelchair_01"],
-            ["Horse Head", "horse_head"],
-            ["Dead Tree Trunk 02", "dead_tree_trunk_02"],
           ].map(([name, id]) => (
             <li key={id}>
               <span>{name}</span>
@@ -59,6 +52,12 @@ export default function CreditsPage() {
               </a>
             </li>
           ))}
+          <li>
+            <span>Sea floor sand</span>
+            <a href="https://polyhaven.com/a/aerial_beach_01" target="_blank" rel="noreferrer">
+              Poly Haven — CC0
+            </a>
+          </li>
           <li>
             <span>Ice, particles, light shafts</span>
             <span>Generated in code by Calder</span>

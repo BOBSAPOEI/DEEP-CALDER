@@ -254,5 +254,5 @@ export function createMegalodon(L = 14) {
     textures.forEach((t) => t.dispose());
   }
 
-  return { root, update, dispose };
+  return { root, update, dispose, ready: () => model !== null };
 }

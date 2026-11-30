@@ -202,6 +202,196 @@ export function createAbyssAudio() {
   let lastThreat = 0;
   let stingerReadyAt = 0;
 
+  // ── scarier layers ──
+  // the jump-scare bus bypasses the (ducked) ambience so the hit lands out of silence
+  const scareOut = ctx.createGain();
+  scareOut.gain.value = 1;
+  scareOut.connect(out);
+  const drive = (amount: number) => {
+    const ws = ctx.createWaveShaper();
+    const n = 1024;
+    const curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i / (n - 1)) * 2 - 1;
+      curve[i] = ((1 + amount) * x) / (1 + amount * Math.abs(x));
+    }
+    ws.curve = curve;
+    return ws;
+  };
+
+  /** The megalodon hit: roar + metal screech + noise blast + sub drop. */
+  const jumpscare = (t: number) => {
+    // sub drop
+    const sub = ctx.createOscillator();
+    sub.frequency.setValueAtTime(52, t);
+    sub.frequency.exponentialRampToValueAtTime(19, t + 2.6);
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.0001, t);
+    sg.gain.exponentialRampToValueAtTime(1.5, t + 0.02);
+    sg.gain.exponentialRampToValueAtTime(0.0001, t + 2.8);
+    sub.connect(sg).connect(scareOut);
+    sub.start(t);
+    sub.stop(t + 2.9);
+
+    // growling roar: low saws, amplitude-modulated at ~28 Hz, distorted, filter swept open then shut
+    const roarG = ctx.createGain();
+    roarG.gain.setValueAtTime(0.0001, t);
+    roarG.gain.exponentialRampToValueAtTime(0.9, t + 0.04);
+    roarG.gain.setTargetAtTime(0.0001, t + 0.9, 0.5);
+    const am = ctx.createGain();
+    am.gain.value = 0.5;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.setValueAtTime(31, t);
+    lfo.frequency.linearRampToValueAtTime(19, t + 2.2);
+    const lfoG = ctx.createGain();
+    lfoG.gain.value = 0.5;
+    lfo.connect(lfoG).connect(am.gain);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.Q.value = 4;
+    lp.frequency.setValueAtTime(240, t);
+    lp.frequency.exponentialRampToValueAtTime(2200, t + 0.12);
+    lp.frequency.exponentialRampToValueAtTime(260, t + 2.2);
+    for (const f of [46, 69, 92.5]) {
+      const o = ctx.createOscillator();
+      o.type = "sawtooth";
+      o.frequency.setValueAtTime(f * 1.25, t);
+      o.frequency.exponentialRampToValueAtTime(f * 0.8, t + 2.2);
+      o.connect(am);
+      o.start(t);
+      o.stop(t + 2.6);
+    }
+    am.connect(drive(14)).connect(lp).connect(roarG);
+    roarG.connect(scareOut);
+    roarG.connect(reverb);
+    lfo.start(t);
+    lfo.stop(t + 2.6);
+
+    // screech: a cluster of high, detuned saws bending down — like metal tearing / a scream
+    const scr = ctx.createGain();
+    scr.gain.setValueAtTime(0.0001, t);
+    scr.gain.exponentialRampToValueAtTime(0.22, t + 0.015);
+    scr.gain.exponentialRampToValueAtTime(0.0001, t + 1.5);
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 2400;
+    bp.Q.value = 1.6;
+    const vib = ctx.createOscillator();
+    vib.frequency.value = 11;
+    const vibG = ctx.createGain();
+    vibG.gain.value = 40;
+    vib.connect(vibG);
+    for (let i = 0; i < 7; i++) {
+      const o = ctx.createOscillator();
+      o.type = "sawtooth";
+      const f = 1050 + Math.random() * 700;
+      o.frequency.setValueAtTime(f, t);
+      o.frequency.exponentialRampToValueAtTime(f * 0.55, t + 1.4);
+      vibG.connect(o.frequency);
+      o.connect(bp);
+      o.start(t);
+      o.stop(t + 1.6);
+    }
+    bp.connect(scr);
+    scr.connect(scareOut);
+    scr.connect(reverb);
+    vib.start(t);
+    vib.stop(t + 1.6);
+
+    // noise blast (displaced water)
+    const n = ctx.createBufferSource();
+    n.buffer = whiteBuf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 700;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(0.7, t + 0.01);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+    n.connect(hp).connect(ng).connect(scareOut);
+    n.start(t);
+    n.stop(t + 0.8);
+
+    // the heart races after the hit
+    for (let i = 0; i < 8; i++) {
+      thump(t + 0.9 + i * 0.36, 1);
+      thump(t + 1.05 + i * 0.36, 0.6);
+    }
+  };
+
+  /** Hull groans: a resonant filter swept through low noise, like steel creaking under pressure. */
+  const creak = (t: number) => {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.Q.value = 28;
+    const f0 = 140 + Math.random() * 120;
+    bp.frequency.setValueAtTime(f0, t);
+    bp.frequency.linearRampToValueAtTime(f0 * 2.6, t + 1.1 + Math.random());
+    bp.frequency.linearRampToValueAtTime(f0 * 1.4, t + 2.8);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(1.6, t + 0.4);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 3);
+    src.connect(bp).connect(g);
+    g.connect(reverb);
+    const dry = ctx.createGain();
+    dry.gain.value = 0.35;
+    g.connect(dry).connect(master);
+    src.start(t, Math.random() * 2);
+    src.stop(t + 3.1);
+  };
+
+  /** Something breathing in the dark: slow filtered-noise inhale / exhale. */
+  const breath = (t: number) => {
+    const src = ctx.createBufferSource();
+    src.buffer = whiteBuf;
+    src.loop = true;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 900;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(500, t);
+    bp.frequency.linearRampToValueAtTime(800, t + 1.4);
+    bp.frequency.linearRampToValueAtTime(380, t + 3.6);
+    bp.Q.value = 0.8;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.09, t + 1.4); // in
+    g.gain.exponentialRampToValueAtTime(0.012, t + 1.7);
+    g.gain.exponentialRampToValueAtTime(0.11, t + 2.2); // out
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 3.8);
+    src.connect(lp).connect(bp).connect(g);
+    g.connect(master);
+    g.connect(reverb);
+    src.start(t);
+    src.stop(t + 3.9);
+  };
+
+  // tension riser on the plunge: two detuned tones climbing with depth
+  const riserG = ctx.createGain();
+  riserG.gain.value = 0;
+  riserG.connect(master);
+  riserG.connect(reverb);
+  const riserA = ctx.createOscillator();
+  const riserB = ctx.createOscillator();
+  riserA.type = "sawtooth";
+  riserB.type = "sine";
+  const riserLp = ctx.createBiquadFilter();
+  riserLp.type = "lowpass";
+  riserLp.frequency.value = 900;
+  riserA.connect(riserLp);
+  riserB.connect(riserLp);
+  riserLp.connect(riserG);
+  riserA.start();
+  riserB.start();
+
+  let lastScare = abyss.scare;
+  let nextCreak = 0;
+  let nextBreath = 0;
+
   let on = false;
   const tick = () => {
     if (!on) return;
@@ -226,6 +416,27 @@ export function createAbyssAudio() {
       if (deep > 0.1) groan(t + 0.05);
       nextGroan = t + 7 + Math.random() * 9 - deep * 3;
     }
+    // ambience ducks to near-silence during the blackout before the scare
+    master.gain.setTargetAtTime(0.8 * (1 - abyss.hush * 0.96), t, abyss.hush > 0.5 ? 0.08 : 0.4);
+    if (abyss.scare !== lastScare) {
+      lastScare = abyss.scare;
+      jumpscare(t + 0.005);
+      stingerReadyAt = t + 12;
+    }
+    // the plunge: a rising whine between the sunlight zone and the abyss
+    const plunge = d > 0.04 && d < 0.84 ? Math.sin(((d - 0.04) / 0.8) * Math.PI) : 0;
+    const rf = 70 + Math.min(1, Math.max(0, (d - 0.04) / 0.8)) * 260;
+    riserA.frequency.setTargetAtTime(rf, t, 0.3);
+    riserB.frequency.setTargetAtTime(rf * 1.012, t, 0.3);
+    riserG.gain.setTargetAtTime(plunge * 0.07, t, 0.4);
+    if (deep > 0.6 && t >= nextCreak) {
+      creak(t + 0.05);
+      nextCreak = t + 5 + Math.random() * 7;
+    }
+    if (deep > 0.5 && t >= nextBreath) {
+      breath(t + 0.05);
+      nextBreath = t + 9 + Math.random() * 8;
+    }
     if (th > 0.55 && lastThreat <= 0.55 && t > stingerReadyAt) {
       stinger(t + 0.01);
       stingerReadyAt = t + 9;
@@ -244,6 +455,8 @@ export function createAbyssAudio() {
       if (v) {
         nextBeat = t + 0.5;
         nextGroan = t + 2;
+        nextCreak = t + 3;
+        nextBreath = t + 6;
       }
     },
     dispose() {
