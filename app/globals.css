@@ -2299,3 +2299,14 @@ body,
   line-height: 1.12;
   color: var(--ink);
 }
+
+/* phones: chapter copy uses the full width (the desktop width rule above reserved 200px for the gauge) */
+@media (max-width: 700px) {
+  .home > .chapter {
+    width: calc(100% - var(--pad) * 2);
+    bottom: 118px; /* clear of the depth gauge */
+  }
+  .home .cl {
+    gap: 10px;
+  }
+}
