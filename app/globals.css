@@ -2274,3 +2274,28 @@ body,
   transform: none;
   opacity: 0;
 }
+
+/* /work while there are no public case studies */
+.wk-empty {
+  margin: 72px 0 0;
+  padding: 48px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  max-width: 760px;
+}
+.wk-empty-k {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 16px;
+}
+.wk-empty-q {
+  font-family: var(--f-display);
+  font-size: clamp(26px, 3vw, 42px);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+  color: var(--ink);
+}

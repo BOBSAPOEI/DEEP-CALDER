@@ -18,7 +18,10 @@ const MANIFESTO = [
 ];
 
 const SHOWCASE = PROJECTS.filter((p) => p.featured);
-const SHOWCASE_SPAN = showcaseSpan(SHOWCASE.length);
+/** Midnight zone copy while there is no public work to show — it leads into the wreck below. */
+const MIDNIGHT = ["the light gave up a long time ago.", "below you, something enormous is still sinking."];
+const MIDNIGHT_ITEMS = SHOWCASE.length || MIDNIGHT.length;
+const SHOWCASE_SPAN = showcaseSpan(MIDNIGHT_ITEMS);
 
 /** Opacity of a window [a, b] with soft edges of width f. */
 // back-to-back fades: the outgoing message clears just as the next arrives (no stacked text)
@@ -43,6 +46,7 @@ export function HomeStory() {
   const lines = useRef<(HTMLLIElement | null)[][]>([[], [], []]);
   const mfLines = useRef<(HTMLParagraphElement | null)[]>([]);
   const shows = useRef<(HTMLElement | null)[]>([]);
+  const midLines = useRef<(HTMLParagraphElement | null)[]>([]);
   const abyssLine = useRef<HTMLParagraphElement>(null);
   const finale = useRef<HTMLDivElement>(null);
   const zoneLabel = useRef<HTMLParagraphElement>(null);
@@ -101,7 +105,11 @@ export function HomeStory() {
         }
       }
 
-      // showcase — midnight zone, one project per screen
+      // midnight zone: the projects, one per screen — or, with none public yet, two lines
+      midLines.current.forEach((el, i) => {
+        const a = SEG.showcase[0] + i * SHOWCASE_SPAN;
+        setLayer(el, windowed(p, a, a + SHOWCASE_SPAN, SHOWCASE_SPAN * 0.12));
+      });
       shows.current.forEach((el, i) => {
         const a = SEG.showcase[0] + i * SHOWCASE_SPAN;
         const o = windowed(p, a, a + SHOWCASE_SPAN, SHOWCASE_SPAN * 0.12);
@@ -113,7 +121,7 @@ export function HomeStory() {
 
       // zone label (small, top-left of the copy area)
       if (zoneLabel.current) {
-        const z = p < SEG.manifesto[0] ? "" : p < SEG.showcase[0] ? "twilight zone" : p < SEG.abyss[0] ? "midnight zone — selected work" : p < SEG.finale[0] ? "the abyss" : "";
+        const z = p < SEG.manifesto[0] ? "" : p < SEG.showcase[0] ? "twilight zone" : p < SEG.abyss[0] ? (SHOWCASE.length ? "midnight zone — selected work" : "midnight zone") : p < SEG.finale[0] ? "the abyss" : "";
         if (zoneLabel.current.textContent !== z) zoneLabel.current.textContent = z;
         zoneLabel.current.style.opacity = z && p > SEG.manifesto[0] + 0.01 ? "1" : "0";
       }
@@ -214,6 +222,16 @@ export function HomeStory() {
           </article>
         ))}
       </div>
+
+      {SHOWCASE.length === 0 && (
+        <div className="manifesto" aria-label="Midnight zone">
+          {MIDNIGHT.map((line, i) => (
+            <p key={i} className="mf-line" ref={(el) => void (midLines.current[i] = el)}>
+              {line}
+            </p>
+          ))}
+        </div>
+      )}
 
       <p ref={abyssLine} className="abyss-line">
         something is always watching from below.

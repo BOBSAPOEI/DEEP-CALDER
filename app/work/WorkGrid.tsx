@@ -35,13 +35,15 @@ export function WorkGrid() {
           </span>
         </div>
         <p className="wk-intro" data-reveal>
-          Each project is its own dive — a single scene with its own light, pressure and pace, built by hand for one brand at a time.
+          Every project is its own dive — one scene with its own light, pressure and pace, built by hand for one brand at a time.
         </p>
         <p className="sr-only" aria-live="polite">
           {visible.length} projects
         </p>
       </header>
 
+      {PROJECTS.length > 0 ? (
+      <>
       <nav className={`wk-flt ${open ? "is-open" : ""}`} aria-label="Filters">
         <button type="button" className="wk-ftop" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           All filters <i aria-hidden="true" />
@@ -117,6 +119,14 @@ export function WorkGrid() {
         </div>
         )}
       </div>
+      </>
+      ) : (
+        <div className="wk-empty" data-reveal>
+          <p className="wk-empty-k">Nothing on the surface yet</p>
+          <p className="wk-empty-q">Our first dives are still under NDA. Ask for a private walkthrough of what we&apos;re building.</p>
+        </div>
+      )}
+
 
       <section className="wk-end" aria-label="Start your project">
         <p className="wk-k">Work · concept dives · 2026</p>

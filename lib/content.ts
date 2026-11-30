@@ -64,7 +64,7 @@ export const FILTERS: { id: Filter; label: string; color: string }[] = [
   { id: "shop", label: "E-commerce", color: "#f0a6b3" },
 ];
 
-/* Sample projects (concept work) — replace with real case studies. Photos: Unsplash License, see /credits. */
+/* Case studies. Empty for now — add entries here (with a photo in /public/work/<slug>.jpg) and /work and the home showcase pick them up. */
 export const PROJECTS: {
   slug: string;
   name: string;
@@ -75,6 +75,4 @@ export const PROJECTS: {
   bg: string;
   featured: boolean;
 }[] = [
-  { slug: "riftline", name: "Riftline", tagline: "A label for slow, heavy music", type: "Website", tags: ["site"], year: 2026, bg: "#1b2030", featured: true },
-  { slug: "undertow", name: "Undertow", tagline: "A documentary series about the deep", type: "Immersive web", tags: ["web"], year: 2026, bg: "#0f3b3a", featured: true },
 ];

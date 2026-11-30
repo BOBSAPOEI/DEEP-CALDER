@@ -4,15 +4,11 @@ import * as THREE from "three";
  * Props from Poly Haven (CC0, https://polyhaven.com) placed along the dive:
  *  - a marble bust tumbling between the ice crystals (sunlight zone)
  *  - a gothic statue sinking past the camera during the plunge
- *  - the seabed of the abyss: a Dutch shipwreck, a cannon, boulders and a shell
+ *  - the abyss: the sand floor (the liner wreck itself lives in lib/titanic.ts)
  * Each model is fetched only when the camera gets near its depth.
  */
 /** Poly Haven models, optimised with gltf-transform (meshopt geometry, WebP textures). */
 const BASE = "/models/opt/";
-/** Put a Titanic wreck model here (GLB) and it replaces the stand-in wreck automatically. */
-const TITANIC = "/models/titanic/titanic.glb";
-/** Flip to true once the Titanic model file is in place. */
-const HAS_TITANIC = false;
 
 type Prop = {
   id: string;
@@ -51,9 +47,6 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
     { id: "vintage_grandfather_clock_01", size: 8, pos: [-5.5 * k, -122, 0], rot: [0.5, 0.9, 1.05], loadBelow: -40, float: true, tint: 0x8a8f94 },
     // a caged lamp hanging out of the dark above the wreck, swinging and failing
     { id: "caged_hanging_light", size: 2.4, pos: [-3.5 * k, -154, 3], rot: [0, 0.4, 0], loadBelow: -60, swing: true, lamp: true },
-    // THE WRECK — the only thing on the sea floor. Uses /models/titanic/titanic.glb when present
-    // (drop a Titanic wreck model there), otherwise the Poly Haven Dutch ship stands in.
-    { id: "wreck", size: 62, pos: [-6 * k, SEABED_Y - 4, -46], rot: [0.05, 0.62, 0.16], loadBelow: -55, tint: 0x9aa6a8 },
   ];
 
   const group = new THREE.Group();
@@ -223,8 +216,7 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
         for (const c of p.copies ?? []) place(normalise(gltf.scene.clone(true), c.size), c.pos, c.rot, false);
         state.set(p.id, "done");
       });
-      if (p.id !== "wreck") return go(`${BASE}${p.id}.glb`);
-      go(HAS_TITANIC ? TITANIC : `${BASE}dutch_ship_medium.glb`);
+      go(`${BASE}${p.id}.glb`);
     });
   };
 

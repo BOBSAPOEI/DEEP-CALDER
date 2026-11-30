@@ -38,7 +38,6 @@ export default function CreditsPage() {
             <span>Animated great white shark model supplied by the site owner (author credit to be added)</span>
           </li>
           {[
-            ["Dutch Ship Medium (stand-in wreck)", "dutch_ship_medium"],
             ["Gothic Statue", "gothic_statue"],
             ["Marble Bust 01", "marble_bust_01"],
             ["Old Gas Mask", "old_gas_mask"],
@@ -49,6 +48,23 @@ export default function CreditsPage() {
               <span>{name}</span>
               <a href={`https://polyhaven.com/a/${id}`} target="_blank" rel="noreferrer">
                 Poly Haven — CC0
+              </a>
+            </li>
+          ))}
+          <li>
+            <span>The liner wreck</span>
+            <span>Modelled in code by Calder (after the wreck of RMS Titanic)</span>
+          </li>
+          {[
+            ["Wreck hull rust", "rusty_metal_04"],
+            ["Wreck superstructure", "rusty_metal_sheet"],
+            ["Rusticles", "rust_coarse_01"],
+            ["Wreck decks", "metal_plate_02"],
+          ].map(([name, id]) => (
+            <li key={id}>
+              <span>{name}</span>
+              <a href={`https://polyhaven.com/a/${id}`} target="_blank" rel="noreferrer">
+                Poly Haven texture — CC0
               </a>
             </li>
           ))}

@@ -4,7 +4,8 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createMegalodon } from "@/lib/megalodon";
-import { createSeabed } from "@/lib/seabed";
+import { createSeabed, SEABED_Y } from "@/lib/seabed";
+import { createTitanic } from "@/lib/titanic";
 import { createInteraction } from "@/lib/interact";
 import { createBackdrop, createCinema } from "@/lib/cinema";
 import { abyss } from "@/lib/abyssState";
@@ -455,6 +456,10 @@ export function Ocean() {
 
     // Poly Haven props: bust, statue, shipwreck, cannon, boulders, shell (loaded on approach)
     const seabed = createSeabed(scene, mobile, (pr) => interact.add({ hit: pr.root, spin: pr.spin, scaleNode: pr.scaleNode }));
+    // the wreck: an Olympic-class liner in two pieces on the sea floor
+    const titanic = createTitanic(mobile);
+    scene.add(titanic.root, titanic.lights);
+    titanic.place(SEABED_Y, mobile ? 0.6 : 1);
 
     // State
     let current = 0;
@@ -562,7 +567,7 @@ export function Ocean() {
       const m = depthAt(p);
       const camY = camYAt(p);
       // in the abyss the camera tips down a little, so the wreck on the sea floor is in frame
-      const down = smooth(-70, -150, camY) * 5.5;
+      const down = smooth(-70, -150, camY) * 3.2;
 
       // ── camera language ──
       // intro push-in once the loader lifts
@@ -585,6 +590,7 @@ export function Ocean() {
       const sunny = 1 - smooth(-40, -110, camY); // 1 in the sunlight zone → 0 in the abyss
       snowMat.uniforms.uTime.value = t;
       seabed.update(camY, t, abyss.hush);
+      titanic.update(t, camera, smooth(-110, -150, camY), abyss.hush);
       const scrollVel = (p - prevP) / Math.max(dt, 1e-3);
       prevP = p;
       interact.update(dt, scrollVel);
@@ -599,7 +605,7 @@ export function Ocean() {
       sun.intensity = 2.6 * Math.max(0.12, sunny);
       ambient.intensity = 0.25 + 0.45 * sunny;
       fog.color.setRGB(0.01 * sunny + 0.0006 * (1 - sunny), 0.03 * sunny + 0.0018 * (1 - sunny), 0.06 * sunny + 0.0019 * (1 - sunny));
-      fog.density = 0.011 + (1 - sunny) * 0.006; // thicker the deeper you go
+      fog.density = 0.009 + (1 - sunny) * 0.004; // thicker the deeper you go (kept clear enough to read the wreck)
 
       // ice
       for (const ice of ices) {
@@ -743,6 +749,7 @@ export function Ocean() {
       shark.dispose();
       interact.dispose();
       seabed.dispose();
+      titanic.dispose();
       abyss.depth = 0;
       abyss.threat = 0;
       cinema.dispose();
