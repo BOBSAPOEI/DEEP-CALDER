@@ -451,6 +451,34 @@ export function createAbyssAudio() {
   let lastScare = abyss.scare;
   let lastPing = abyss.ping;
   let lastSpawn = abyss.spawn;
+  let lastChomp = abyss.chomp;
+
+  /** It snaps at the school: a heavy wet clap of jaws and a muffled thump through the water. */
+  const chomp = (t: number) => {
+    const o = ctx.createOscillator();
+    o.frequency.setValueAtTime(120, t);
+    o.frequency.exponentialRampToValueAtTime(32, t + 0.18);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.9, t + 0.006);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+    o.connect(og).connect(scareOut);
+    o.start(t);
+    o.stop(t + 0.45);
+    const n = ctx.createBufferSource();
+    n.buffer = whiteBuf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 900;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(0.5, t + 0.004);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    n.connect(lp).connect(ng).connect(scareOut);
+    ng.connect(reverb);
+    n.start(t);
+    n.stop(t + 0.2);
+  };
 
   /** The rise: sonar pings closing in, a low pressure swell, then the rush of water as it tears past. */
   const spawnCue = (t: number) => {
@@ -569,6 +597,10 @@ export function createAbyssAudio() {
     if (abyss.ping !== lastPing) {
       lastPing = abyss.ping;
       ping(t + 0.005);
+    }
+    if (abyss.chomp !== lastChomp) {
+      lastChomp = abyss.chomp;
+      if (on) chomp(t + 0.01);
     }
     if (abyss.spawn !== lastSpawn) {
       lastSpawn = abyss.spawn;

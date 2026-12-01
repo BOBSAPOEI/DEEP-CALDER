@@ -173,6 +173,7 @@ export function createFishSchool(opts: { mobile: boolean; reduced: boolean }) {
   const lookTmp = new THREE.Vector3();
   let first = true;
   let shown = 0;
+  let burst = 0;
 
   /**
    * @param center  where the school is (just ahead of the shark)
@@ -189,6 +190,9 @@ export function createFishSchool(opts: { mobile: boolean; reduced: boolean }) {
     form: number;
     visible: number;
     pointer: THREE.Vector2 | null;
+    /** 1 on the frame the hunter snaps: the school bursts apart (flash expansion) and regroups */
+    scatter?: number;
+    hunter?: THREE.Vector3;
   }) {
     const { dt, t, camera, center, heading, form } = o;
     shown += (o.visible - shown) * (1 - Math.pow(0.02, dt));
@@ -198,7 +202,10 @@ export function createFishSchool(opts: { mobile: boolean; reduced: boolean }) {
       return;
     }
     uniforms.uTime.value = t;
-    uniforms.uBeat.value = 1.4 - form * 0.75; // frantic while fleeing, lazy once in place
+    if (o.scatter) burst = 1;
+    burst = Math.max(0, burst - dt * 0.7);
+    const spread = 1 + Math.pow(burst, 0.6) * 2.2 * (1 - form);
+    uniforms.uBeat.value = 1.4 - form * 0.75 + burst * 0.8; // frantic while fleeing, lazy once in place
     mat.emissiveIntensity = form * form * 0.8; // glow enough to read in the dark, not so much that the fish blur away
 
     // the word hangs in front of the lens, a little above centre
@@ -226,9 +233,9 @@ export function createFishSchool(opts: { mobile: boolean; reduced: boolean }) {
       const i3 = i * 3;
       // school position
       vp.set(
-        offset[i3] + Math.sin(t * 1.3 + phase[i]) * 0.35,
-        offset[i3 + 1] + Math.sin(t * 1.7 + phase[i] * 1.3) * 0.25,
-        offset[i3 + 2] + Math.sin(t * 0.9 + phase[i] * 0.7) * 0.5,
+        offset[i3] * spread + Math.sin(t * 1.3 + phase[i]) * 0.35,
+        offset[i3 + 1] * spread + Math.sin(t * 1.7 + phase[i] * 1.3) * 0.25,
+        offset[i3 + 2] * spread + Math.sin(t * 0.9 + phase[i] * 0.7) * 0.5,
       )
         .applyMatrix4(dirM)
         .add(center);
