@@ -668,7 +668,8 @@ export function Ocean() {
           const charge = hu < 0.85 ? Math.sin((hu / 0.85) * Math.PI * 0.5) : Math.max(0, 1 - (hu - 0.85) / 1.35);
           theta += dt * 1.5 * charge; // the burst of speed
           huntLead = 0.6 - 0.42 * charge; // it closes on the school
-          huntBite = hu < 0.82 ? THREE.MathUtils.smoothstep(hu, 0.12, 0.62) : 0;
+          // jaws open on the approach, SNAP shut on the fish, a quick second chomp
+          huntBite = hu < 0.82 ? THREE.MathUtils.smoothstep(hu, 0.12, 0.62) : hu > 1.0 && hu < 1.16 ? 0.65 : 0;
           if (hu >= 0.82 && hu - dt < 0.82) {
             scatterKick = 1; // the snap: the school bursts apart
             abyss.chomp++;

@@ -183,6 +183,8 @@ export function createMegalodon(L = 14) {
   const glows = [new THREE.Sprite(glowMat), new THREE.Sprite(glowMat)];
   // a marker riding the skull at the centre of the teeth: the point that must meet the lens in the bite
   const mouthMark = new THREE.Object3D();
+  const mouthLocal = new THREE.Vector3();
+  let haveMouth = false;
   // a cold red glow deep in the gullet, only visible when the jaws are open
   const throat = new THREE.PointLight("#8a1408", 0, L * 0.16, 2);
   let gape = 0; // smoothed jaw opening, 0–1
@@ -344,8 +346,15 @@ export function createMegalodon(L = 14) {
     gape += (goal - gape) * (1 - Math.pow(goal < gape ? 1e-13 : 0.004, dt)); // shut fast, open quick
     // a real bite: the snout lifts first and the lower jaw drops, instead of the jaw swinging off its hinge
     const lift = Math.pow(Math.max(0, gape - 0.08) / 0.92, 0.7);
-    if (skull) skull.rotateZ(0.21 * lift);
-    if (jaw) jaw.rotateZ(-0.42 * gape);
+    if (skull) skull.rotateZ(0.09 * lift); // just a slight lift: the lower jaw does the biting
+    if (jaw) jaw.rotateZ(-0.52 * gape);
+    // remember where the mouth sits on the body while the jaws are shut; aiming uses this fixed point,
+    // so opening and snapping the jaws never swings the whole body around
+    if (gape < 0.12 && mouthMark.parent) {
+      root.updateMatrixWorld(true);
+      root.worldToLocal(mouthMark.getWorldPosition(mouthLocal));
+      haveMouth = true;
+    }
     throat.intensity = Math.max(0, gape - 0.3) * 14; // only a faint flush of red deep in the gullet
   }
 
@@ -362,7 +371,7 @@ export function createMegalodon(L = 14) {
   /** World position of the middle of the mouth (the centre of the teeth). */
   function mouth(out: THREE.Vector3) {
     root.updateMatrixWorld(true);
-    return mouthMark.parent ? mouthMark.getWorldPosition(out) : root.getWorldPosition(out);
+    return haveMouth ? root.localToWorld(out.copy(mouthLocal)) : root.getWorldPosition(out);
   }
 
   /** strength of the cold silhouette rim (0 = none) */
