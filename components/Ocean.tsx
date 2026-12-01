@@ -9,7 +9,8 @@ import { createTitanic } from "@/lib/titanic";
 import { createInteraction } from "@/lib/interact";
 import { createBackdrop, createCinema } from "@/lib/cinema";
 import { abyss } from "@/lib/abyssState";
-import { WORLD, camYAt, depthAt, smooth } from "@/lib/dive";
+import { SEG, WORLD, camYAt, depthAt, smooth } from "@/lib/dive";
+import { createFishSchool } from "@/lib/fishSchool";
 
 /**
  * The dive: a fixed WebGL layer driven by the dive timeline (lib/dive.ts).
@@ -441,6 +442,11 @@ export function Ocean() {
       },
     });
     scene.add(shark.root);
+    // the school it hunts: in the abyss they flee ahead of it, then gather into the word CALDER
+    const fish = createFishSchool({ mobile, reduced });
+    scene.add(fish.mesh);
+    const schoolC = new THREE.Vector3();
+    const schoolH = new THREE.Vector3();
     let sharkY = WORLD.abyssTop - 45; // waits below, rises into view on the plunge
     let theta = Math.PI * 0.85;
     const scare = { state: "armed" as "armed" | "run" | "cool", t0: -100, fired: false };
@@ -752,6 +758,17 @@ export function Ocean() {
       abyss.depth = Math.min(1, m / 4800);
       abyss.threat = threat;
 
+      // the school: always a little ahead of the hunter on its circuit
+      {
+        const lead = theta + 0.6;
+        schoolC.set(Math.cos(lead) * RX, sharkY + Math.sin(lead * 2) * 3 + 1.5, CZ + Math.sin(lead) * RZ);
+        schoolH.set(-Math.sin(lead) * RX, Math.cos(lead * 2) * 3, Math.cos(lead) * RZ).normalize();
+        const span = SEG.abyss[1] - SEG.abyss[0];
+        const form = smooth(SEG.abyss[0] + span * 0.38, SEG.abyss[0] + span * 0.78, p);
+        const vis = p > SEG.abyss[0] - 0.012 && p < SEG.finale[0] + 0.02 ? 1 : 0;
+        fish.update({ dt, t, camera, center: schoolC, heading: schoolH, form, visible: vis, pointer: interact.pointer });
+      }
+
       const lit = 1 - hush * 0.92; // the blackout
       deep.intensity = (1 - sunny) * 1.8 * lit + lunge * 1.2;
       deep.position.set(-6, camY + 20, 10);
@@ -798,6 +815,7 @@ export function Ocean() {
       window.removeEventListener("pointermove", onMove);
       document.removeEventListener("visibilitychange", onVis);
       shark.dispose();
+      fish.dispose();
       interact.dispose();
       seabed.dispose();
       titanic.dispose();
