@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createPendantLamp } from "./lamp";
 
 /**
  * Props from Poly Haven (CC0, https://polyhaven.com) placed along the dive:
@@ -25,7 +26,7 @@ type Prop = {
   tint?: number;
   /** hangs from its top and swings (pendulum) */
   swing?: boolean;
-  /** carries a flickering light (the caged lantern) */
+  /** carries a flickering light (the pendant lamp) */
   lamp?: boolean;
   /** drifts toward the camera by this many units as the camera passes its depth */
   approach?: number;
@@ -45,8 +46,8 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
     { id: "old_gas_mask", size: 3, pos: [1.8 * k, -59, -2], rot: [0.25, 0.15, -0.2], loadBelow: -10, float: true, approach: 6, tint: 0x9aa4ab },
     // a grandfather clock tumbling through the dark on the way down
     { id: "vintage_grandfather_clock_01", size: 8, pos: [-5.5 * k, -122, 0], rot: [0.5, 0.9, 1.05], loadBelow: -40, float: true, tint: 0x8a8f94 },
-    // a caged lamp hanging out of the dark above the wreck, swinging and failing
-    { id: "caged_hanging_light", size: 2.4, pos: [-3.5 * k, -154, 3], rot: [0, 0.4, 0], loadBelow: -60, swing: true, lamp: true },
+    // an old pendant lamp hanging out of the dark above the wreck, swinging, its bulb failing
+    { id: "pendant_lamp", size: 2.2, pos: [-3.5 * k, -154, 3], rot: [-0.5, 0.4, 0], loadBelow: -60, swing: true, lamp: true },
   ];
 
   const group = new THREE.Group();
@@ -92,7 +93,7 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
   floor.position.y = SEABED_Y;
   group.add(floor);
 
-  type Live = { obj: THREE.Object3D; base: THREE.Vector3; baseRot: THREE.Euler; float: boolean; phase: number; swing?: boolean; approach?: number; light?: THREE.PointLight; spot?: THREE.SpotLight; glow?: THREE.Sprite; cone?: THREE.Mesh; bulbs?: THREE.MeshStandardMaterial[] };
+  type Live = { obj: THREE.Object3D; base: THREE.Vector3; baseRot: THREE.Euler; float: boolean; phase: number; swing?: boolean; approach?: number; light?: THREE.PointLight; spot?: THREE.SpotLight; power?: (f: number) => void; glow?: THREE.Sprite; cone?: THREE.Mesh; bulbs?: THREE.MeshStandardMaterial[] };
   const live: Live[] = [];
   const state = new Map<string, "idle" | "loading" | "done">();
   let disposed = false;
@@ -121,6 +122,7 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
     let glow: THREE.Sprite | undefined;
     let cone: THREE.Mesh | undefined;
     let spot: THREE.SpotLight | undefined;
+    let power: ((f: number) => void) | undefined;
     const bulbs: THREE.MeshStandardMaterial[] = [];
     if (p?.swing) {
       // pivot at the top so it swings like a pendulum; a chain-like line runs up into the dark
@@ -132,18 +134,10 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
       chain.position.y = 20;
       pivot.add(chain);
       if (p.lamp) {
-        // make the fixture's glass and bulb actually glow
-        wrap.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (!m.isMesh) return;
-          for (const mat of (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshStandardMaterial[]) {
-            if (/glass|bulb|light|emiss/i.test(mat.name) || mat.transparent) {
-              mat.emissive = new THREE.Color(0xffc995);
-              mat.emissiveIntensity = 1.8;
-              bulbs.push(mat);
-            }
-          }
-        });
+        // the pendant is modelled in code; its bulb height and dimmer come with it
+        const lampModel = wrap.userData.lampModel as THREE.Object3D | undefined;
+        const bulbAt = lampModel ? -h + wrap.scale.x * (lampModel.userData.bulbY as number) : -h * 0.55;
+        if (lampModel) power = lampModel.userData.setPower as (f: number) => void;
         // a soft beam falling from the lamp into the silt: brightest at the lamp, fading with distance and
         // toward its edges, with slow drifting motes of silt caught in it
         const coneH = 26;
@@ -172,21 +166,18 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
             side: THREE.DoubleSide,
           }),
         );
-        light = new THREE.PointLight(0xffd0a0, 0, 16, 2);
-        light.position.y = -h * 0.55;
-        pivot.add(light);
         // the pool of light it throws on the wreck below
         spot = new THREE.SpotLight(0xffd6a8, 0, 60, 0.42, 0.85, 1.4);
-        spot.position.y = -h * 0.55;
+        spot.position.y = bulbAt;
         spot.target.position.set(0, -40, 0);
         pivot.add(spot, spot.target);
         // a small, soft halo hugging the bulb (not a big orange disc)
         glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xffe2c0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-        glow.scale.setScalar(h * 0.55);
-        glow.position.y = -h * 0.55;
+        glow.scale.setScalar(h * 0.42);
+        glow.position.y = bulbAt;
         pivot.add(glow);
         if (cone) {
-          cone.position.y = -h * 0.55 - 13; // apex at the bulb (half the beam height below it)
+          cone.position.y = bulbAt - 13; // apex at the bulb (half the beam height below it)
           pivot.add(cone);
         }
       }
@@ -195,11 +186,12 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
     obj.position.set(...pos);
     obj.rotation.set(...rot);
     group.add(obj);
-    live.push({ obj, base: obj.position.clone(), baseRot: obj.rotation.clone(), float, phase: Math.random() * 6, swing: p?.swing, approach: p?.approach, light, spot, glow, cone, bulbs });
+    live.push({ obj, base: obj.position.clone(), baseRot: obj.rotation.clone(), float, phase: Math.random() * 6, swing: p?.swing, approach: p?.approach, light, spot, glow, cone, bulbs, power });
     // floating props (and the lamp) are interactive; the wreck stays put
     if (p && (float || p.swing) && wrap.userData.spin) onProp?.({ id: p.id, root: wrap, spin: wrap.userData.spin, scaleNode: wrap.userData.spin });
   };
 
+  const lampDispose: (() => void)[] = [];
   let glowTexture: THREE.Texture | null = null;
   function glowTex() {
     if (glowTexture) return glowTexture;
@@ -219,6 +211,15 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
 
   const load = (p: Prop) => {
     state.set(p.id, "loading");
+    if (p.lamp) {
+      const model = createPendantLamp();
+      lampDispose.push(model.userData.dispose as () => void);
+      const wrap = normalise(model, p.size);
+      wrap.userData.lampModel = model;
+      place(wrap, p.pos, p.rot, false, p);
+      state.set(p.id, "done");
+      return;
+    }
     loaderP ??= Promise.all([import("three/examples/jsm/loaders/GLTFLoader.js"), import("three/examples/jsm/libs/meshopt_decoder.module.js")]);
     loaderP.then(([{ GLTFLoader }, { MeshoptDecoder }]) => {
       if (disposed) return;
@@ -272,7 +273,8 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
         u.uI.value = flickS;
         u.uTime.value = t;
       }
-      if (l.bulbs) for (const b of l.bulbs) b.emissiveIntensity = 1.8 * flickS;
+      if (l.power) l.power(flickS);
+      else if (l.bulbs) for (const b of l.bulbs) b.emissiveIntensity = 1.8 * flickS;
       if (l.approach) {
         // drifts toward the lens while the camera is level with it
         const near = Math.max(0, 1 - Math.abs(l.base.y - camY) / 22);
@@ -299,6 +301,7 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
       });
     });
     glowTexture?.dispose();
+    lampDispose.forEach((d) => d());
     scene.remove(group);
   }
 
