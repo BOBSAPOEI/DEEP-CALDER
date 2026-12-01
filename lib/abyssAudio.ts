@@ -339,7 +339,7 @@ export function createAbyssAudio() {
       c.start(at);
       c.stop(at + 0.12);
     };
-    slam(t + 0.14, 1); // the jaws slam shut on the glass
+    slam(t, 1); // the jaws slam shut on the glass, with the crack
     slam(t + 0.52, 0.7); // the second chomp
     // glass cracking: a burst of tiny bright ticks spreading out over half a second, with a ringing pane
     for (let i = 0; i < 34; i++) {

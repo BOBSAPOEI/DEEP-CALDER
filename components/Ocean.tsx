@@ -424,7 +424,7 @@ export function Ocean() {
     });
 
     // The megalodon — big, circling in the abyss
-    const SHARK_L = mobile ? 26 : 38; // a true megalodon: half again the size of a great white
+    const SHARK_L = mobile ? 33 : 50; // a true megalodon: more than twice the length of a great white
     const shark = createMegalodon(SHARK_L);
     // the megalodon can't be grabbed — touch it and it whips away
     let spook = 0;
@@ -462,6 +462,8 @@ export function Ocean() {
     const spWake = new THREE.Vector3();
     const sonarRange = () => document.getElementById("sonar-range");
     const schoolH = new THREE.Vector3();
+    const schoolT = new THREE.Vector3();
+    let schoolInit = false;
     let sharkY = WORLD.abyssTop - 45; // waits below, rises into view on the plunge
     let theta = Math.PI * 0.85;
     // hunting: every few seconds in the abyss it charges the school, snout up, jaws open, and snaps
@@ -656,7 +658,7 @@ export function Ocean() {
       const abyssSpan = SEG.abyss[1] - SEG.abyss[0];
       const abyssForm = smooth(SEG.abyss[0] + abyssSpan * 0.38, SEG.abyss[0] + abyssSpan * 0.78, p);
       let huntBite = 0;
-      let huntLead = 0.6;
+      let huntGap = 0.45; // how far ahead of its jaws the school swims, in body lengths
       scatterKick = 0;
       if (!reduced && spawn.state === "done" && scare.state !== "run" && camY < WORLD.abyssTop + 3 && camY > WORLD.abyssBottom - 1 && abyssForm < 0.35 && t > hunt.next) {
         hunt.t0 = t;
@@ -667,7 +669,7 @@ export function Ocean() {
         if (hu < 2.2) {
           const charge = hu < 0.85 ? Math.sin((hu / 0.85) * Math.PI * 0.5) : Math.max(0, 1 - (hu - 0.85) / 1.35);
           theta += dt * 1.5 * charge; // the burst of speed
-          huntLead = 0.6 - 0.42 * charge; // it closes on the school
+          huntGap = 0.45 - 0.43 * charge; // it closes on the school until the fish are inside its mouth
           // jaws open on the approach, SNAP shut on the fish, a quick second chomp
           huntBite = hu < 0.82 ? THREE.MathUtils.smoothstep(hu, 0.12, 0.62) : hu > 1.0 && hu < 1.16 ? 0.65 : 0;
           if (hu >= 0.82 && hu - dt < 0.82) {
@@ -749,6 +751,7 @@ export function Ocean() {
           spawnOrient = u < 0.7 ? "vel" : "";
         } else {
           spawn.state = "done";
+          delete document.documentElement.dataset.spawn; // in case a long frame skipped the step that clears it
         }
       }
       // deep down its eyes keep a faint red catchlight; the rim brightens with the dark
@@ -816,7 +819,8 @@ export function Ocean() {
           joltY = thrash * 0.4;
           lunge = 1;
           // teeth hit the glass wide open, then the jaws slam shut; a second gape and chomp
-          bite = u < 0.14 ? 1 : u > 0.34 && u < 0.52 ? 0.7 : 0;
+          // the jaws slam shut the instant it hits the glass (with the crack and the flash), then a second chomp
+          bite = u > 0.34 && u < 0.52 ? 0.7 : 0;
           if (u > 0.52 && u - dt * slowScare <= 0.52) flash = Math.max(flash, 0.55);
         } else if (T < 3.7) {
           // let go and peel away up and to the left, past the camera, back into the dark
@@ -881,9 +885,19 @@ export function Ocean() {
 
       // the school: always a little ahead of the hunter on its circuit
       {
-        const lead = theta + huntLead;
-        schoolC.set(Math.cos(lead) * RX, sharkY + Math.sin(lead * 2) * 3 + 1.5, CZ + Math.sin(lead) * RZ);
-        schoolH.set(-Math.sin(lead) * RX, Math.cos(lead * 2) * 3, Math.cos(lead) * RZ).normalize();
+        if (scare.state !== "run" && spawn.state === "done" && shark.ready()) {
+          // the school flees just in front of the jaws, so when they snap shut they close on the fish
+          schoolH.set(0, 0, 1).applyQuaternion(shark.root.quaternion).normalize();
+          shark.mouth(schoolT).addScaledVector(schoolH, SHARK_L * huntGap);
+        } else {
+          const lead = theta + 0.6;
+          schoolT.set(Math.cos(lead) * RX, sharkY + Math.sin(lead * 2) * 3 + 1.5, CZ + Math.sin(lead) * RZ);
+          schoolH.set(-Math.sin(lead) * RX, Math.cos(lead * 2) * 3, Math.cos(lead) * RZ).normalize();
+        }
+        if (!schoolInit) {
+          schoolC.copy(schoolT);
+          schoolInit = true;
+        } else schoolC.lerp(schoolT, 1 - Math.pow(0.00002, dt));
         const form = abyssForm;
         const vis = p > SEG.abyss[0] - 0.012 && p < SEG.finale[0] + 0.02 ? 1 : 0;
         fish.update({ dt, t, camera, center: schoolC, heading: schoolH, form, visible: vis, pointer: interact.pointer, scatter: scatterKick, hunter: shark.root.position });
