@@ -169,6 +169,10 @@ export function createMegalodon(L = 14) {
   const hinge = new THREE.Vector3();
   let haveHinge = false;
   const jawAxis = new THREE.Vector3();
+  const skullBase = new THREE.Quaternion();
+  const jawBaseQ = new THREE.Quaternion();
+  const jawBaseP = new THREE.Vector3();
+  let posed = false;
   const jawTurn = new THREE.Quaternion();
   const rimU = { value: 0.35 };
   let eyeMat: THREE.MeshStandardMaterial | null = null;
@@ -192,8 +196,6 @@ export function createMegalodon(L = 14) {
   const mouthMark = new THREE.Object3D();
   const mouthLocal = new THREE.Vector3();
   let haveMouth = false;
-  // a cold red glow deep in the gullet, only visible when the jaws are open
-  const throat = new THREE.PointLight("#8a1408", 0, L * 0.16, 2);
   let gape = 0; // smoothed jaw opening, 0–1
   let tAcc = 0;
 
@@ -299,21 +301,29 @@ export function createMegalodon(L = 14) {
           if (me.isMesh && !Array.isArray(me.material) && me.material.name === "teeth") teethMesh = me;
         });
         const tm = teethMesh as THREE.Mesh | null;
+        // Measure in the model's OWN space (+X forward, +Y up, Z across), not world space: by now the
+        // shark is already turned and scaled in the scene, and world axes would put the hinge and the
+        // eyes in the wrong places.
+        const toModel = scene.matrixWorld.clone().invert();
+        const boxInModel = (me: THREE.Mesh) => {
+          me.geometry.computeBoundingBox();
+          return me.geometry.boundingBox!.clone().applyMatrix4(toModel.clone().multiply(me.matrixWorld));
+        };
+        const modelToHead = (v: THREE.Vector3) => head.worldToLocal(v.applyMatrix4(scene.matrixWorld));
         if (tm) {
-          tm.geometry.computeBoundingBox();
-          const c = tm.geometry.boundingBox!.getCenter(new THREE.Vector3()).applyMatrix4(tm.matrixWorld);
-          mouthMark.position.copy(head.worldToLocal(c));
+          const tb = boxInModel(tm);
+          const tc = tb.getCenter(new THREE.Vector3());
+          mouthMark.position.copy(modelToHead(tc.clone()));
           const jb = scene.getObjectByName("Jaw");
           if (jb) {
-            const tb = tm.geometry.boundingBox!.clone().applyMatrix4(tm.matrixWorld);
-            const tc = tb.getCenter(new THREE.Vector3());
-            const corner = head.worldToLocal(new THREE.Vector3(tb.min.x + (tb.max.x - tb.min.x) * 0.06, tc.y, tc.z));
+            // the corner of the mouth: the back of the tooth rows, halfway between upper and lower
+            const corner = modelToHead(new THREE.Vector3(tb.min.x + (tb.max.x - tb.min.x) * 0.06, tc.y, tc.z));
             hinge.copy(jb.position).lerp(corner, 0.3);
             haveHinge = true;
           }
         }
         head.add(mouthMark);
-        // eyes: the eye geometry's bind-pose box holds both; put a glow on each side
+        // eyes: the eye geometry's box holds both, one at each end across the head (model Z)
         let eyeMesh: THREE.Mesh | null = null;
         scene.traverse((o) => {
           const me = o as THREE.Mesh;
@@ -321,21 +331,16 @@ export function createMegalodon(L = 14) {
         });
         const em = eyeMesh as THREE.Mesh | null;
         if (em) {
-          em.geometry.computeBoundingBox();
-          const bb = em.geometry.boundingBox!.clone().applyMatrix4(em.matrixWorld);
+          const bb = boxInModel(em);
           const c = bb.getCenter(new THREE.Vector3());
-          const half = bb.getSize(new THREE.Vector3());
+          const size = bb.getSize(new THREE.Vector3());
           const hs = head.getWorldScale(new THREE.Vector3()).x || 1;
           glows.forEach((gl, i) => {
-            // the eyes sit at the two ends of the box's widest horizontal axis
-            const off = half.z > half.x ? new THREE.Vector3(0, 0, (i ? 1 : -1) * half.z * 0.36) : new THREE.Vector3((i ? 1 : -1) * half.x * 0.36, 0, 0);
-            gl.position.copy(head.worldToLocal(c.clone().add(off)));
-            gl.scale.setScalar((L * 0.075) / hs);
+            gl.position.copy(modelToHead(c.clone().add(new THREE.Vector3(0, 0, (i ? 1 : -1) * size.z * 0.45))));
+            gl.scale.setScalar((L * 0.035) / hs);
             head.add(gl);
           });
         }
-        throat.position.set(-0.25, -0.1, 0); // behind the jaw hinge, inside the mouth (bone space)
-        head.add(throat);
       }
 
       if (gltf.animations.length) {
@@ -354,7 +359,23 @@ export function createMegalodon(L = 14) {
     if (!mixer || !action) return;
     tAcc += dt;
     action.timeScale = 0.62 + speed * 0.95; // heavy, unhurried strokes for something this big
+    // Put the skull and jaw back to the pose the animation gave them last frame BEFORE the mixer runs.
+    // The mixer only writes a bone when its animated value changes, and this clip's jaw never moves, so
+    // without this our bite offsets would pile up frame after frame and spin the jaw through the head.
+    if (posed) {
+      if (skull) skull.quaternion.copy(skullBase);
+      if (jaw) {
+        jaw.quaternion.copy(jawBaseQ);
+        jaw.position.copy(jawBaseP);
+      }
+    }
     mixer.update(dt);
+    if (skull) skullBase.copy(skull.quaternion);
+    if (jaw) {
+      jawBaseQ.copy(jaw.quaternion);
+      jawBaseP.copy(jaw.position);
+    }
+    posed = true;
     // a live shark never quite closes its mouth: a slow, slightly uneven breathing gape
     const idle = 0.05 + 0.035 * (0.5 + 0.5 * Math.sin(tAcc * 1.3)) * (0.7 + 0.3 * Math.sin(tAcc * 0.37));
     const goal = Math.max(idle, bite);
@@ -379,7 +400,6 @@ export function createMegalodon(L = 14) {
       root.worldToLocal(mouthMark.getWorldPosition(mouthLocal));
       haveMouth = true;
     }
-    throat.intensity = Math.max(0, gape - 0.3) * 14; // only a faint flush of red deep in the gullet
   }
 
   function dispose() {
@@ -405,7 +425,7 @@ export function createMegalodon(L = 14) {
 
   /** 0–1: the eyes catch the light and burn red in the dark (the spawn's first sign of it). */
   function eyeGlow(v: number) {
-    if (eyeMat) eyeMat.emissiveIntensity = 0.06 + v * 16;
+    if (eyeMat) eyeMat.emissiveIntensity = 0.04 + v * 2.5; // a dull red sheen on the eye itself, never a glowing bulb
     glowMat.opacity = v;
     glows.forEach((g) => (g.visible = v > 0.01));
   }

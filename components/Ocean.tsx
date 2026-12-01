@@ -658,7 +658,7 @@ export function Ocean() {
       const abyssSpan = SEG.abyss[1] - SEG.abyss[0];
       const abyssForm = smooth(SEG.abyss[0] + abyssSpan * 0.38, SEG.abyss[0] + abyssSpan * 0.78, p);
       let huntBite = 0;
-      let huntGap = 0.45; // how far ahead of its jaws the school swims, in body lengths
+      let huntGap = 0.8; // how far ahead of its jaws the school swims, in body lengths
       scatterKick = 0;
       if (!reduced && spawn.state === "done" && scare.state !== "run" && camY < WORLD.abyssTop + 3 && camY > WORLD.abyssBottom - 1 && abyssForm < 0.35 && t > hunt.next) {
         hunt.t0 = t;
@@ -669,7 +669,7 @@ export function Ocean() {
         if (hu < 2.2) {
           const charge = hu < 0.85 ? Math.sin((hu / 0.85) * Math.PI * 0.5) : Math.max(0, 1 - (hu - 0.85) / 1.35);
           theta += dt * 1.5 * charge; // the burst of speed
-          huntGap = 0.45 - 0.43 * charge; // it closes on the school until the fish are inside its mouth
+          huntGap = 0.8 - 0.77 * charge; // it closes on the school until the fish are inside its mouth
           // jaws open on the approach, SNAP shut on the fish, a quick second chomp
           huntBite = hu < 0.82 ? THREE.MathUtils.smoothstep(hu, 0.12, 0.62) : hu > 1.0 && hu < 1.16 ? 0.65 : 0;
           if (hu >= 0.82 && hu - dt < 0.82) {
@@ -755,7 +755,7 @@ export function Ocean() {
         }
       }
       // deep down its eyes keep a faint red catchlight; the rim brightens with the dark
-      shark.eyeGlow(Math.max(eyes, (1 - sunny) * 0.1 + abyss.threat * 0.15));
+      shark.eyeGlow(Math.max(eyes, abyss.threat * 0.12)); // eyeshine only when it rises out of the dark, or is right on you
       shark.rim(0.15 + (1 - sunny) * 0.45);
 
       // ── JUMP SCARE ── the first time we reach the abyss: the lights die, a beat of silence,
