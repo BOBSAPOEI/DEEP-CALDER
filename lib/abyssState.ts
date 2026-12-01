@@ -10,6 +10,8 @@ export const abyss = {
   hush: 0,
   /** increments when the megalodon first rises out of the deep (the audio plays the spawn cue) */
   spawn: 0,
+  /** increments each time the megalodon snaps at the fish school */
+  chomp: 0,
   /** increments on each click/tap on a 3D object (a crystal ping) */
   ping: 0,
 };

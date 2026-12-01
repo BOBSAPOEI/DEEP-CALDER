@@ -42,6 +42,9 @@ const CinemaShader = {
       // r holds the crack lines themselves.
       vec4 ck = uCrack > 0.0 ? texture2D(tCrack, vUv) : vec4(0.0, 0.5, 0.5, 0.0);
       uv += (ck.gb - 0.5) * 0.028 * uCrack;
+      // looking through water: a slow, faint refractive wobble that grows with depth
+      uv += vec2(sin(uv.y * 9.0 + uTime * 0.7) + sin(uv.y * 23.0 - uTime * 1.3) * 0.4,
+                 cos(uv.x * 7.0 + uTime * 0.6) + cos(uv.x * 19.0 + uTime * 1.1) * 0.4) * 0.0007 * uDeep;
       vec2 c = uv - 0.5;
       float r2 = dot(c * vec2(uAspect, 1.0), c * vec2(uAspect, 1.0));
 

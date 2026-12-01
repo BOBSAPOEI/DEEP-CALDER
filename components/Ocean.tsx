@@ -424,7 +424,7 @@ export function Ocean() {
     });
 
     // The megalodon — big, circling in the abyss
-    const SHARK_L = mobile ? 19 : 27;
+    const SHARK_L = mobile ? 26 : 38; // a true megalodon: half again the size of a great white
     const shark = createMegalodon(SHARK_L);
     // the megalodon can't be grabbed — touch it and it whips away
     let spook = 0;
@@ -464,6 +464,9 @@ export function Ocean() {
     const schoolH = new THREE.Vector3();
     let sharkY = WORLD.abyssTop - 45; // waits below, rises into view on the plunge
     let theta = Math.PI * 0.85;
+    // hunting: every few seconds in the abyss it charges the school, snout up, jaws open, and snaps
+    const hunt = { t0: -100, next: 0 };
+    let scatterKick = 0;
     const scare = { state: "armed" as "armed" | "run" | "cool", t0: -100, fired: false };
     // ?slowscare plays the jump scare in slow motion (for reviewing it frame by frame)
     const slowScare = Number(new URLSearchParams(window.location.search).get("slowscare")) || 1;
@@ -474,9 +477,9 @@ export function Ocean() {
     const mouthW = new THREE.Vector3();
     const fwd = new THREE.Vector3();
     const ahead = new THREE.Vector3();
-    const RX = mobile ? 14 : 24;
-    const RZ = mobile ? 20 : 26;
-    const CZ = mobile ? -21 : -31; // nearest pass ≈ 18 units from the lens: huge, but never blurry // near edge of the loop passes in front of the camera
+    const RX = mobile ? 15 : 25;
+    const RZ = mobile ? 21 : 27;
+    const CZ = mobile ? -23 : -33; // the circuit stays close, so its size reads: the near pass is ~20 units from the lens // nearest pass ≈ 18 units from the lens: huge, but never blurry // near edge of the loop passes in front of the camera
 
     // Poly Haven props: bust, statue, shipwreck, cannon, boulders, shell (loaded on approach)
     const seabed = createSeabed(scene, mobile, (pr) => interact.add({ hit: pr.root, spin: pr.spin, scaleNode: pr.scaleNode }));
@@ -650,11 +653,35 @@ export function Ocean() {
       sharkY += (target - sharkY) * (1 - Math.pow(finaleOn ? 0.01 : 0.15, dt));
       spook = Math.max(0, spook - dt * 0.6);
       theta += dt * (0.3 + abyss.threat * 0.12 + spook * 1.1) * (reduced ? 0.4 : 1);
+      const abyssSpan = SEG.abyss[1] - SEG.abyss[0];
+      const abyssForm = smooth(SEG.abyss[0] + abyssSpan * 0.38, SEG.abyss[0] + abyssSpan * 0.78, p);
+      let huntBite = 0;
+      let huntLead = 0.6;
+      scatterKick = 0;
+      if (!reduced && spawn.state === "done" && scare.state !== "run" && camY < WORLD.abyssTop + 3 && camY > WORLD.abyssBottom - 1 && abyssForm < 0.35 && t > hunt.next) {
+        hunt.t0 = t;
+        hunt.next = t + 6.5 + Math.random() * 4;
+      }
+      {
+        const hu = t - hunt.t0;
+        if (hu < 2.2) {
+          const charge = hu < 0.85 ? Math.sin((hu / 0.85) * Math.PI * 0.5) : Math.max(0, 1 - (hu - 0.85) / 1.35);
+          theta += dt * 1.5 * charge; // the burst of speed
+          huntLead = 0.6 - 0.42 * charge; // it closes on the school
+          huntBite = hu < 0.82 ? THREE.MathUtils.smoothstep(hu, 0.12, 0.62) : 0;
+          if (hu >= 0.82 && hu - dt < 0.82) {
+            scatterKick = 1; // the snap: the school bursts apart
+            abyss.chomp++;
+          }
+        }
+      }
+      // now and then its circuit swings in close over the lens: the belly passes overhead, blotting out the light
+      const flyby = scare.state === "run" || spawn.state !== "done" ? 0 : Math.pow(Math.max(0, Math.sin((t * Math.PI * 2) / 26 - 1)), 8);
       let sx = Math.cos(theta) * RX;
-      let sz = CZ + Math.sin(theta) * RZ;
-      let sy = sharkY + Math.sin(theta * 2) * 3;
+      let sz = CZ + Math.sin(theta) * RZ + flyby * (mobile ? 4 : 7);
+      let sy = sharkY + Math.sin(theta * 2) * 3 + flyby * Math.max(0, camY + 6 - sharkY) * 0.5;
 
-      let bite = Math.min(1, spook) * 0.55; // touched, it bares its teeth
+      let bite = Math.max(Math.min(1, spook) * 0.55, huntBite); // touched, it bares its teeth; hunting, it gapes
       // ── THE RISE ──
       let spawnOrient: "" | "cam" | "vel" = "";
       let spawnDim = 0; // lights sink while it is down there
@@ -723,7 +750,9 @@ export function Ocean() {
           spawn.state = "done";
         }
       }
-      shark.eyeGlow(eyes);
+      // deep down its eyes keep a faint red catchlight; the rim brightens with the dark
+      shark.eyeGlow(Math.max(eyes, (1 - sunny) * 0.1 + abyss.threat * 0.15));
+      shark.rim(0.15 + (1 - sunny) * 0.45);
 
       // ── JUMP SCARE ── the first time we reach the abyss: the lights die, a beat of silence,
       // then the megalodon comes out of the black straight at the lens, hits, and peels away past the camera.
@@ -851,17 +880,16 @@ export function Ocean() {
 
       // the school: always a little ahead of the hunter on its circuit
       {
-        const lead = theta + 0.6;
+        const lead = theta + huntLead;
         schoolC.set(Math.cos(lead) * RX, sharkY + Math.sin(lead * 2) * 3 + 1.5, CZ + Math.sin(lead) * RZ);
         schoolH.set(-Math.sin(lead) * RX, Math.cos(lead * 2) * 3, Math.cos(lead) * RZ).normalize();
-        const span = SEG.abyss[1] - SEG.abyss[0];
-        const form = smooth(SEG.abyss[0] + span * 0.38, SEG.abyss[0] + span * 0.78, p);
+        const form = abyssForm;
         const vis = p > SEG.abyss[0] - 0.012 && p < SEG.finale[0] + 0.02 ? 1 : 0;
-        fish.update({ dt, t, camera, center: schoolC, heading: schoolH, form, visible: vis, pointer: interact.pointer });
+        fish.update({ dt, t, camera, center: schoolC, heading: schoolH, form, visible: vis, pointer: interact.pointer, scatter: scatterKick, hunter: shark.root.position });
       }
 
       bubbles.update(dt, t);
-      const lit = (1 - hush * 0.92) * (1 - spawnDim * 0.6) * (rumble > 0.3 ? 0.55 + 0.45 * Math.abs(Math.sin(t * 47)) : 1); // blackout, the dim before the rise, flicker as it passes
+      const lit = (1 - hush * 0.92) * (1 - spawnDim * 0.6) * (1 - flyby * 0.45) * (rumble > 0.3 ? 0.55 + 0.45 * Math.abs(Math.sin(t * 47)) : 1); // blackout, the dim before the rise, flicker as it passes
       deep.intensity = (1 - sunny) * 1.8 * lit + lunge * 1.2;
       deep.position.set(-6, camY + 20, 10);
       deep.target.position.set(0, camY, -10);

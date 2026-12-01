@@ -162,6 +162,8 @@ export function createMegalodon(L = 14) {
   const materials: THREE.Material[] = [];
   let model: THREE.Object3D | null = null;
   let jaw: THREE.Object3D | null = null;
+  let skull: THREE.Object3D | null = null;
+  const rimU = { value: 0.35 };
   let eyeMat: THREE.MeshStandardMaterial | null = null;
   // eyeshine: two soft red glows riding the skull, seen long before the body is
   const glowTex = (() => {
@@ -182,7 +184,7 @@ export function createMegalodon(L = 14) {
   // a marker riding the skull at the centre of the teeth: the point that must meet the lens in the bite
   const mouthMark = new THREE.Object3D();
   // a cold red glow deep in the gullet, only visible when the jaws are open
-  const throat = new THREE.PointLight("#ff2a1a", 0, L * 0.22, 2);
+  const throat = new THREE.PointLight("#8a1408", 0, L * 0.16, 2);
   let gape = 0; // smoothed jaw opening, 0–1
   let tAcc = 0;
 
@@ -215,6 +217,16 @@ export function createMegalodon(L = 14) {
               sheenColor: new THREE.Color("#5d7488"),
               envMapIntensity: 0.25,
             });
+            // a cold rim of light along the silhouette, the way a lamp catches a body in murky water
+            p.onBeforeCompile = (sh) => {
+              sh.uniforms.uRim = rimU;
+              sh.fragmentShader = sh.fragmentShader
+                .replace("#include <common>", "#include <common>\nuniform float uRim;")
+                .replace(
+                  "#include <emissivemap_fragment>",
+                  "#include <emissivemap_fragment>\n  float fres = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);\n  totalEmissiveRadiance += vec3(0.32, 0.55, 0.72) * fres * uRim;",
+                );
+            };
             skin = p;
             materials.push(p);
             return p;
@@ -267,6 +279,7 @@ export function createMegalodon(L = 14) {
       holder.add(scene);
       model = scene;
       jaw = scene.getObjectByName("Jaw") ?? null;
+      skull = scene.getObjectByName("Head") ?? null;
       const head = scene.getObjectByName("Head");
       if (head) {
         // the teeth geometry is in bind pose: its centre is the middle of the mouth
@@ -323,14 +336,17 @@ export function createMegalodon(L = 14) {
   function update(dt: number, speed: number, bite = 0) {
     if (!mixer || !action) return;
     tAcc += dt;
-    action.timeScale = 0.85 + speed * 0.9;
+    action.timeScale = 0.62 + speed * 0.95; // heavy, unhurried strokes for something this big
     mixer.update(dt);
     // a live shark never quite closes its mouth: a slow, slightly uneven breathing gape
     const idle = 0.05 + 0.035 * (0.5 + 0.5 * Math.sin(tAcc * 1.3)) * (0.7 + 0.3 * Math.sin(tAcc * 0.37));
     const goal = Math.max(idle, bite);
-    gape += (goal - gape) * (1 - Math.pow(goal < gape ? 1e-13 : 0.002, dt)); // shut fast, open quick
-    if (jaw) jaw.rotateZ(-0.66 * gape); // negative Z drops the lower jaw in this rig
-    throat.intensity = Math.max(0, gape - 0.15) * 60;
+    gape += (goal - gape) * (1 - Math.pow(goal < gape ? 1e-13 : 0.004, dt)); // shut fast, open quick
+    // a real bite: the snout lifts first and the lower jaw drops, instead of the jaw swinging off its hinge
+    const lift = Math.pow(Math.max(0, gape - 0.08) / 0.92, 0.7);
+    if (skull) skull.rotateZ(0.21 * lift);
+    if (jaw) jaw.rotateZ(-0.42 * gape);
+    throat.intensity = Math.max(0, gape - 0.3) * 14; // only a faint flush of red deep in the gullet
   }
 
   function dispose() {
@@ -349,6 +365,11 @@ export function createMegalodon(L = 14) {
     return mouthMark.parent ? mouthMark.getWorldPosition(out) : root.getWorldPosition(out);
   }
 
+  /** strength of the cold silhouette rim (0 = none) */
+  function rim(v: number) {
+    rimU.value = v;
+  }
+
   /** 0–1: the eyes catch the light and burn red in the dark (the spawn's first sign of it). */
   function eyeGlow(v: number) {
     if (eyeMat) eyeMat.emissiveIntensity = 0.06 + v * 16;
@@ -356,5 +377,5 @@ export function createMegalodon(L = 14) {
     glows.forEach((g) => (g.visible = v > 0.01));
   }
 
-  return { root, update, mouth, eyeGlow, dispose, ready: () => model !== null };
+  return { root, update, mouth, eyeGlow, rim, dispose, ready: () => model !== null };
 }
