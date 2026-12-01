@@ -12,6 +12,7 @@ import { abyss } from "@/lib/abyssState";
 import { SEG, WORLD, camYAt, depthAt, smooth } from "@/lib/dive";
 import { createFishSchool } from "@/lib/fishSchool";
 import { createBubbles } from "@/lib/bubbles";
+import { createSakura } from "@/lib/sakura";
 
 /**
  * The dive: a fixed WebGL layer driven by the dive timeline (lib/dive.ts).
@@ -380,9 +381,16 @@ export function Ocean() {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
+    // the blossom block: clearer, thinner-looking ice so the flower inside reads sharp, not smeared
+    const clearIceMat = iceMat.clone();
+    clearIceMat.roughness = 0.02;
+    clearIceMat.thickness = 1.1;
+    clearIceMat.dispersion = 0.06;
+    clearIceMat.attenuationDistance = 9;
     const coreMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: new THREE.Color(0xf2f6ff), emissiveIntensity: 0.38 });
-    type Ice = { g: THREE.Group; spin: THREE.Vector3; baseY: number; bob: number };
+    type Ice = { g: THREE.Group; spin: THREE.Vector3; baseY: number; bob: number; sway?: boolean };
     const ices: Ice[] = [];
+    const sakuras: ReturnType<typeof createSakura>[] = [];
     // pointer interaction: hover / drag-to-spin / click on every 3D object
     const interact = createInteraction(camera, scene, { reduced, onPing: () => abyss.ping++ });
     const ICE = [
@@ -404,11 +412,17 @@ export function Ocean() {
       const grp = new THREE.Group();
       const body = new THREE.Group(); // spins as one: the ice and the cloud frozen inside it
       const geo = crystalGeometry(r, 11 + i * 17, st);
-      body.add(new THREE.Mesh(geo, core ? iceMat : darkIceMat));
+      body.add(new THREE.Mesh(geo, i === 0 ? clearIceMat : core ? iceMat : darkIceMat));
       const shell = new THREE.Mesh(geo, shellMat);
       shell.renderOrder = 2;
       body.add(shell);
-      if (core) body.add(new THREE.Mesh(coreGeometry(r, 5 + i * 3, st), coreMat));
+      if (i === 0) {
+        // the hero block holds a cherry blossom frozen mid-bloom, facing out of the ice
+        const blossom = createSakura(r * 0.6);
+        blossom.root.rotation.set(-0.15, 0.25, 0.3);
+        body.add(blossom.root);
+        sakuras.push(blossom);
+      } else if (core) body.add(new THREE.Mesh(coreGeometry(r, 5 + i * 3, st), coreMat));
       grp.add(body);
       interact.add({ hit: body, spin: body, scaleNode: grp });
       // on phones the hero crystal floats above the wordmark instead of beside it
@@ -420,6 +434,7 @@ export function Ocean() {
         spin: new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.1 + Math.random() * 0.2, (Math.random() - 0.5) * 0.15),
         baseY: grp.position.y,
         bob: Math.random() * 6,
+        sway: i === 0, // the blossom block turns gently back and forth so the flower keeps facing out
       });
     });
 
@@ -642,9 +657,14 @@ export function Ocean() {
         const near = Math.abs(ice.g.position.y - camY) < 40;
         ice.g.visible = near;
         if (!near) continue;
-        ice.g.children[0].rotation.x += ice.spin.x * dt;
-        ice.g.children[0].rotation.y += ice.spin.y * dt + mouse.x * 0.002;
-        ice.g.children[0].rotation.z += ice.spin.z * dt;
+        if (ice.sway) {
+          ice.g.rotation.y = Math.sin(t * 0.32) * 0.55 + mouse.x * 0.15;
+          ice.g.rotation.x = Math.sin(t * 0.23 + 1) * 0.16 - mouse.y * 0.1;
+        } else {
+          ice.g.children[0].rotation.x += ice.spin.x * dt;
+          ice.g.children[0].rotation.y += ice.spin.y * dt + mouse.x * 0.002;
+          ice.g.children[0].rotation.z += ice.spin.z * dt;
+        }
         ice.g.position.y = ice.baseY + Math.sin(t * 0.5 + ice.bob) * 0.25;
       }
 
@@ -756,7 +776,7 @@ export function Ocean() {
       }
       // deep down its eyes keep a faint red catchlight; the rim brightens with the dark
       shark.eyeGlow(Math.max(eyes, abyss.threat * 0.12)); // eyeshine only when it rises out of the dark, or is right on you
-      shark.rim(0.15 + (1 - sunny) * 0.45);
+      shark.rim(0.03 + (1 - sunny) * 0.07); // only a whisper of silhouette, no sheen
 
       // ── JUMP SCARE ── the first time we reach the abyss: the lights die, a beat of silence,
       // then the megalodon comes out of the black straight at the lens, hits, and peels away past the camera.
@@ -951,6 +971,7 @@ export function Ocean() {
       document.removeEventListener("visibilitychange", onVis);
       shark.dispose();
       fish.dispose();
+      sakuras.forEach((b) => b.dispose());
       bubbles.dispose();
       delete document.documentElement.dataset.spawn;
       interact.dispose();

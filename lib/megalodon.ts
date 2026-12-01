@@ -174,7 +174,7 @@ export function createMegalodon(L = 14) {
   const jawBaseP = new THREE.Vector3();
   let posed = false;
   const jawTurn = new THREE.Quaternion();
-  const rimU = { value: 0.35 };
+  const rimU = { value: 0.08 };
   let eyeMat: THREE.MeshStandardMaterial | null = null;
   // eyeshine: two soft red glows riding the skull, seen long before the body is
   const glowTex = (() => {
@@ -216,17 +216,15 @@ export function createMegalodon(L = 14) {
           for (const t of [s0.map, s0.normalMap]) if (t) t.wrapS = t.wrapT = THREE.RepeatWrapping; // UVs run outside 0–1
           if (s0.map) s0.map.anisotropy = 8;
           if (src.name === "skin") {
+            // real shark skin is matte: dermal denticles scatter light, no wet gloss, no clearcoat
             const p = new THREE.MeshPhysicalMaterial({
               map: s0.map,
               normalMap: s0.normalMap,
-              normalScale: new THREE.Vector2(1.6, 1.6),
-              roughness: 0.5,
-              metalness: 0.02,
-              clearcoat: 0.45,
-              clearcoatRoughness: 0.38,
-              sheen: 0.2,
-              sheenColor: new THREE.Color("#5d7488"),
-              envMapIntensity: 0.25,
+              normalScale: new THREE.Vector2(1.35, 1.35),
+              roughness: 0.82,
+              metalness: 0,
+              specularIntensity: 0.35,
+              envMapIntensity: 0.12,
             });
             // a cold rim of light along the silhouette, the way a lamp catches a body in murky water
             p.onBeforeCompile = (sh) => {
@@ -245,13 +243,13 @@ export function createMegalodon(L = 14) {
           if (src.name === "teeth") {
             const s1 = src as THREE.MeshStandardMaterial;
             s1.color = new THREE.Color("#efe6d2"); // ivory, not paper white
-            s1.roughness = 0.32;
+            s1.roughness = 0.45;
             s1.metalness = 0;
             s1.envMapIntensity = 0.8;
           }
           if (src.name === "eye") {
-            s0.roughness = 0.12; // not mirror-sharp: avoids specular spikes past the HDR range
-            s0.envMapIntensity = 2;
+            s0.roughness = 0.3; // a dull, dark eye: no mirror highlights
+            s0.envMapIntensity = 0.5;
             s0.emissive = new THREE.Color("#ff1a0a");
             s0.emissiveIntensity = 0.06;
             eyeMat = s0;

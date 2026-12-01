@@ -41,7 +41,7 @@ function fishGeometry() {
 }
 
 /** Points spread evenly inside the glyphs of `text`, centred on 0, `width` units wide. */
-function samplePoints(text: string, count: number, width: number) {
+function samplePoints(text: string, count: number, width: number, edgeShare = 0) {
   const W = 1400;
   const H = 360;
   const c = document.createElement("canvas");
@@ -50,25 +50,37 @@ function samplePoints(text: string, count: number, width: number) {
   const g = c.getContext("2d")!;
   const family = getComputedStyle(document.body).fontFamily || "Arial, sans-serif";
   let size = 300;
-  g.font = `800 ${size}px ${family}`;
+  g.font = `900 ${size}px ${family}`;
   const m = g.measureText(text).width;
   size = Math.floor((size * (W * 0.94)) / m);
-  g.font = `800 ${size}px ${family}`;
+  g.font = `900 ${size}px ${family}`;
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.fillStyle = "#fff";
   g.fillText(text, W / 2, H / 2);
   const data = g.getImageData(0, 0, W, H).data;
   const inside: number[] = [];
-  for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) if (data[(y * W + x) * 4 + 3] > 140) inside.push(x, y);
+  const edge: number[] = [];
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= H ? 0 : data[(y * W + x) * 4 + 3]);
+  for (let y = 0; y < H; y += 2)
+    for (let x = 0; x < W; x += 2)
+      if (at(x, y) > 140) {
+        inside.push(x, y);
+        // on the outline: a pixel a few steps away falls outside the glyph
+        if (at(x - 4, y) < 140 || at(x + 4, y) < 140 || at(x, y - 4) < 140 || at(x, y + 4) < 140) edge.push(x, y);
+      }
   const k = width / W;
   const out = new Float32Array(count * 2);
   const n = inside.length / 2;
+  const nEdge = Math.floor(count * edgeShare);
+  const ne = edge.length / 2;
   for (let i = 0; i < count; i++) {
-    // stratified pick so the letters fill evenly
-    const j = Math.min(n - 1, Math.floor(((i + Math.random()) / count) * n));
-    out[i * 2] = (inside[j * 2] - W / 2 + (Math.random() - 0.5) * 2) * k;
-    out[i * 2 + 1] = -(inside[j * 2 + 1] - H / 2 + (Math.random() - 0.5) * 2) * k;
+    // a share trace the outline so the letters read crisp; the rest fill them evenly (stratified)
+    const onEdge = i < nEdge && ne > 0;
+    const src = onEdge ? edge : inside;
+    const j = onEdge ? Math.min(ne - 1, Math.floor(((i + Math.random()) / nEdge) * ne)) : Math.min(n - 1, Math.floor(((i - nEdge + Math.random()) / (count - nEdge)) * n));
+    out[i * 2] = (src[j * 2] - W / 2 + (Math.random() - 0.5)) * k;
+    out[i * 2 + 1] = -(src[j * 2 + 1] - H / 2 + (Math.random() - 0.5)) * k;
   }
   // shuffle so neighbouring fish in the school don't all fly to the same letter
   for (let i = count - 1; i > 0; i--) {
@@ -83,9 +95,9 @@ function samplePoints(text: string, count: number, width: number) {
 }
 
 export function createFishSchool(opts: { mobile: boolean; reduced: boolean }) {
-  const N = opts.mobile ? 950 : 1400;
+  const N = opts.mobile ? 1300 : 2200;
   const TEXT_W = opts.mobile ? 8 : 15;
-  const SIZE = opts.mobile ? 0.4 : 0.85;
+  const SIZE = opts.mobile ? 0.3 : 0.6;
 
   const geo = fishGeometry();
   const phase = new Float32Array(N);
@@ -129,6 +141,56 @@ export function createFishSchool(opts: { mobile: boolean; reduced: boolean }) {
   };
   const mesh = new THREE.InstancedMesh(geo, mat, N);
   mesh.frustumCulled = false;
+
+  // glowing plankton packed into the glyphs: a fine, even fill that gives the word a crisp, solid read
+  // while the fish settle into it (the fish are the texture, the plankton the body)
+  const P = opts.mobile ? 5000 : 9000;
+  const pts = samplePoints("CALDER", P, TEXT_W, 0.18);
+  const pPos = new Float32Array(P * 3);
+  const pSeed = new Float32Array(P);
+  for (let i = 0; i < P; i++) {
+    pPos[i * 3] = pts[i * 2];
+    pPos[i * 3 + 1] = pts[i * 2 + 1];
+    pPos[i * 3 + 2] = (Math.random() - 0.5) * 0.12;
+    pSeed[i] = Math.random();
+  }
+  const pGeo = new THREE.BufferGeometry();
+  pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
+  pGeo.setAttribute("aSeed", new THREE.BufferAttribute(pSeed, 1));
+  const pMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: uniforms.uTime, uForm: { value: 0 }, uPx: { value: Math.min(window.devicePixelRatio || 1, 2) } },
+    vertexShader: /* glsl */ `
+      attribute float aSeed;
+      uniform float uTime, uForm, uPx;
+      varying float vA;
+      void main() {
+        // each grain lights up a little after the last, then twinkles
+        float on = smoothstep(aSeed * 0.5 + 0.35, aSeed * 0.5 + 0.5, uForm);
+        vA = on * (0.55 + 0.45 * sin(uTime * (1.5 + aSeed * 2.5) + aSeed * 40.0));
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = uPx * (1.2 + aSeed * 1.6) * 22.0 / -mv.z;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying float vA;
+      void main() {
+        float d = length(gl_PointCoord - 0.5);
+        if (d > 0.5) discard;
+        float core = smoothstep(0.5, 0.0, d);
+        gl_FragColor = vec4(mix(vec3(0.18, 0.9, 0.77), vec3(0.85, 1.0, 0.97), core * core), core * vA);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const plankton = new THREE.Points(pGeo, pMat);
+  plankton.frustumCulled = false;
+  const word = new THREE.Group(); // carries the plankton in front of the lens
+  word.matrixAutoUpdate = false;
+  word.add(plankton);
+  const root = new THREE.Group();
+  root.add(mesh, word);
+  const basis = new THREE.Matrix4();
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   // a little colour variety: silver, steel blue, a few with a warm sheen
   const col = new THREE.Color();
@@ -139,7 +201,7 @@ export function createFishSchool(opts: { mobile: boolean; reduced: boolean }) {
   }
 
   // per-fish state
-  const targets = samplePoints("CALDER", N, TEXT_W);
+  const targets = samplePoints("CALDER", N, TEXT_W, 0.32);
   const offset = new Float32Array(N * 3); // place inside the swirling school
   const delay = new Float32Array(N); // when this fish starts for its letter
   const dir = new Float32Array(N * 3); // smoothed heading
@@ -197,6 +259,7 @@ export function createFishSchool(opts: { mobile: boolean; reduced: boolean }) {
     const { dt, t, camera, center, heading, form } = o;
     shown += (o.visible - shown) * (1 - Math.pow(0.02, dt));
     mesh.visible = shown > 0.01;
+    word.visible = mesh.visible && form > 0.3;
     if (!mesh.visible) {
       first = true;
       return;
@@ -214,6 +277,11 @@ export function createFishSchool(opts: { mobile: boolean; reduced: boolean }) {
     camUp.crossVectors(right, fwd).normalize();
     const D = opts.mobile ? 15 : 22;
     anchor.copy(camera.position).addScaledVector(fwd, D).addScaledVector(camUp, opts.mobile ? 2.2 : 1.2);
+    // the plankton word lives in the same plane as the fish word
+    basis.makeBasis(right, camUp, vt.copy(fwd).negate()).setPosition(anchor);
+    word.matrix.copy(basis);
+    word.matrixWorldNeedsUpdate = true;
+    pMat.uniforms.uForm.value = form * shown;
 
     // pointer on the word's plane
     let hasPointer = false;
@@ -242,9 +310,9 @@ export function createFishSchool(opts: { mobile: boolean; reduced: boolean }) {
       // letter position
       const k = THREE.MathUtils.smoothstep(form, delay[i], delay[i] + 0.55);
       if (k > 0) {
-        const tx = targets[i * 2] + Math.sin(t * 0.8 + phase[i]) * 0.025;
-        const ty = targets[i * 2 + 1] + Math.cos(t * 0.7 + phase[i]) * 0.025;
-        vt.copy(anchor).addScaledVector(right, tx).addScaledVector(camUp, ty).addScaledVector(fwd, Math.sin(phase[i] * 3.1) * 0.25);
+        const tx = targets[i * 2] + Math.sin(t * 0.8 + phase[i]) * 0.01;
+        const ty = targets[i * 2 + 1] + Math.cos(t * 0.7 + phase[i]) * 0.01;
+        vt.copy(anchor).addScaledVector(right, tx).addScaledVector(camUp, ty).addScaledVector(fwd, Math.sin(phase[i] * 3.1) * 0.06);
         // arc in: swing wide through the water rather than flying in a straight line
         const arc = Math.sin(k * Math.PI) * 3 * (1 - form * 0.5);
         vp.lerp(vt, k * k * (3 - 2 * k)).addScaledVector(camUp, arc * Math.sin(phase[i]));
@@ -284,7 +352,7 @@ export function createFishSchool(opts: { mobile: boolean; reduced: boolean }) {
       prev[i3] = vp.x;
       prev[i3 + 1] = vp.y;
       prev[i3 + 2] = vp.z;
-      if (k > 0.97 || vv.lengthSq() < 1e-8) vv.copy(right).multiplyScalar(Math.sin(phase[i]) > -0.6 ? 1 : -1).addScaledVector(fwd, Math.sin(phase[i] * 2) * 0.35);
+      if (k > 0.97 || vv.lengthSq() < 1e-8) vv.copy(right).addScaledVector(camUp, Math.sin(phase[i] * 2) * 0.12).addScaledVector(fwd, Math.sin(phase[i] * 5) * 0.15); // a shoal holding station: all facing the same way
       vv.normalize();
       const turn = 1 - Math.pow(0.002, dt); // ease the heading so they never flicker
       dir[i3] += (vv.x - dir[i3]) * turn;
@@ -293,7 +361,7 @@ export function createFishSchool(opts: { mobile: boolean; reduced: boolean }) {
       vv.set(dir[i3], dir[i3 + 1], dir[i3 + 2]).normalize();
       m4.lookAt(vp, lookTmp.copy(vp).sub(vv), up);
       q.setFromRotationMatrix(m4);
-      sc.setScalar(S * (0.8 + 0.4 * ((phase[i] * 7.3) % 1)));
+      sc.setScalar(S * (0.9 + 0.2 * ((phase[i] * 7.3) % 1)));
       m4.compose(vp, q, sc);
       mesh.setMatrixAt(i, m4);
     }
@@ -302,10 +370,12 @@ export function createFishSchool(opts: { mobile: boolean; reduced: boolean }) {
   }
 
   function dispose() {
+    pGeo.dispose();
+    pMat.dispose();
     geo.dispose();
     mat.dispose();
     mesh.dispose();
   }
 
-  return { mesh, update, dispose };
+  return { mesh: root, update, dispose };
 }

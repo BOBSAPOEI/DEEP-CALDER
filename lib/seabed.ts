@@ -92,7 +92,7 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
   floor.position.y = SEABED_Y;
   group.add(floor);
 
-  type Live = { obj: THREE.Object3D; base: THREE.Vector3; baseRot: THREE.Euler; float: boolean; phase: number; swing?: boolean; approach?: number; light?: THREE.PointLight; glow?: THREE.Sprite; cone?: THREE.Mesh; bulbs?: THREE.MeshStandardMaterial[] };
+  type Live = { obj: THREE.Object3D; base: THREE.Vector3; baseRot: THREE.Euler; float: boolean; phase: number; swing?: boolean; approach?: number; light?: THREE.PointLight; spot?: THREE.SpotLight; glow?: THREE.Sprite; cone?: THREE.Mesh; bulbs?: THREE.MeshStandardMaterial[] };
   const live: Live[] = [];
   const state = new Map<string, "idle" | "loading" | "done">();
   let disposed = false;
@@ -120,6 +120,7 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
     let light: THREE.PointLight | undefined;
     let glow: THREE.Sprite | undefined;
     let cone: THREE.Mesh | undefined;
+    let spot: THREE.SpotLight | undefined;
     const bulbs: THREE.MeshStandardMaterial[] = [];
     if (p?.swing) {
       // pivot at the top so it swings like a pendulum; a chain-like line runs up into the dark
@@ -137,36 +138,55 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
           if (!m.isMesh) return;
           for (const mat of (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshStandardMaterial[]) {
             if (/glass|bulb|light|emiss/i.test(mat.name) || mat.transparent) {
-              mat.emissive = new THREE.Color(0xffb36b);
-              mat.emissiveIntensity = 3;
+              mat.emissive = new THREE.Color(0xffc995);
+              mat.emissiveIntensity = 1.8;
               bulbs.push(mat);
             }
           }
         });
-        // a soft volumetric cone of light falling from the lamp into the silt
-        const coneH = 22;
+        // a soft beam falling from the lamp into the silt: brightest at the lamp, fading with distance and
+        // toward its edges, with slow drifting motes of silt caught in it
+        const coneH = 26;
         cone = new THREE.Mesh(
-          new THREE.ConeGeometry(7, coneH, 48, 1, true),
+          new THREE.ConeGeometry(4.6, coneH, 64, 12, true),
           new THREE.ShaderMaterial({
-            uniforms: { uI: { value: 1 } },
-            vertexShader: "varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ vUv = uv; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }",
-            fragmentShader:
-              "uniform float uI; varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ float fall = pow(vUv.y, 1.6); float rim = pow(abs(dot(vN, vV)), 1.5); gl_FragColor = vec4(vec3(1.0,0.72,0.42), fall * rim * 0.1 * uI); }",
+            uniforms: { uI: { value: 1 }, uTime: { value: 0 } },
+            vertexShader:
+              "varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vP; void main(){ vUv = uv; vP = position; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }",
+            fragmentShader: `
+              uniform float uI; uniform float uTime;
+              varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vP;
+              float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
+              float n3(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+                return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
+                           mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }
+              void main(){
+                float fall = pow(vUv.y, 2.2);                      // fades away from the lamp
+                float soft = pow(abs(dot(normalize(vN), normalize(vV))), 2.0); // soft edges, no hard rim
+                float dust = 0.75 + 0.5 * n3(vP * 1.4 + vec3(0.0, uTime * 0.25, uTime * 0.1));
+                gl_FragColor = vec4(vec3(1.0, 0.86, 0.66), fall * soft * dust * 0.075 * uI);
+              }`,
             transparent: true,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
             side: THREE.DoubleSide,
           }),
         );
-        light = new THREE.PointLight(0xffb36b, 0, 34, 1.6);
+        light = new THREE.PointLight(0xffd0a0, 0, 16, 2);
         light.position.y = -h * 0.55;
         pivot.add(light);
-        glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xffc58a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-        glow.scale.setScalar(h * 1.6);
+        // the pool of light it throws on the wreck below
+        spot = new THREE.SpotLight(0xffd6a8, 0, 60, 0.42, 0.85, 1.4);
+        spot.position.y = -h * 0.55;
+        spot.target.position.set(0, -40, 0);
+        pivot.add(spot, spot.target);
+        // a small, soft halo hugging the bulb (not a big orange disc)
+        glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xffe2c0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+        glow.scale.setScalar(h * 0.55);
         glow.position.y = -h * 0.55;
         pivot.add(glow);
         if (cone) {
-          cone.position.y = -h * 0.55 - 11;
+          cone.position.y = -h * 0.55 - 13; // apex at the bulb (half the beam height below it)
           pivot.add(cone);
         }
       }
@@ -175,7 +195,7 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
     obj.position.set(...pos);
     obj.rotation.set(...rot);
     group.add(obj);
-    live.push({ obj, base: obj.position.clone(), baseRot: obj.rotation.clone(), float, phase: Math.random() * 6, swing: p?.swing, approach: p?.approach, light, glow, cone, bulbs });
+    live.push({ obj, base: obj.position.clone(), baseRot: obj.rotation.clone(), float, phase: Math.random() * 6, swing: p?.swing, approach: p?.approach, light, spot, glow, cone, bulbs });
     // floating props (and the lamp) are interactive; the wreck stays put
     if (p && (float || p.swing) && wrap.userData.spin) onProp?.({ id: p.id, root: wrap, spin: wrap.userData.spin, scaleNode: wrap.userData.spin });
   };
@@ -187,9 +207,10 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
     c.width = c.height = 64;
     const g = c.getContext("2d")!;
     const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    grd.addColorStop(0, "rgba(255,220,170,1)");
-    grd.addColorStop(0.3, "rgba(255,170,90,0.45)");
-    grd.addColorStop(1, "rgba(255,140,60,0)");
+    grd.addColorStop(0, "rgba(255,240,220,1)");
+    grd.addColorStop(0.12, "rgba(255,214,170,0.55)");
+    grd.addColorStop(0.45, "rgba(255,180,120,0.08)");
+    grd.addColorStop(1, "rgba(255,160,100,0)");
     g.fillStyle = grd;
     g.fillRect(0, 0, 64, 64);
     glowTexture = new THREE.CanvasTexture(c);
@@ -223,13 +244,15 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
   // a failing bulb: mostly on, with stutters and the odd blackout
   let flick = 1;
   let flickT = 0;
+  let flickS = 1;
   function update(camY: number, t: number, hush = 0) {
     // everything starts loading up front, so the preloader covers it and nothing pops in mid-dive
     for (const p of PROPS) if (!state.has(p.id)) load(p);
     if (t > flickT) {
+      // an old lamp on a long cable: steady almost all the time, a soft sag now and then, very rarely out
       const r = Math.random();
-      flick = r < 0.08 ? 0.02 : r < 0.3 ? 0.35 + Math.random() * 0.4 : 0.85 + Math.random() * 0.15;
-      flickT = t + (r < 0.08 ? 0.25 + Math.random() * 0.6 : 0.04 + Math.random() * 0.14);
+      flick = r < 0.015 ? 0.08 : r < 0.07 ? 0.55 + Math.random() * 0.25 : 0.94 + Math.random() * 0.06;
+      flickT = t + (r < 0.015 ? 0.15 + Math.random() * 0.25 : r < 0.07 ? 0.06 + Math.random() * 0.1 : 0.3 + Math.random() * 0.9);
     }
     for (const l of live) {
       // only draw what is within reach of the camera
@@ -240,10 +263,16 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
         l.obj.rotation.x = l.baseRot.x + Math.sin(t * 0.63 + l.phase) * 0.1;
       }
       const f = flick * (1 - hush); // the blackout kills the lamp too
-      if (l.light) l.light.intensity = 26 * f;
-      if (l.glow) (l.glow.material as THREE.SpriteMaterial).opacity = 0.75 * f;
-      if (l.cone) ((l.cone.material as THREE.ShaderMaterial).uniforms.uI.value = f);
-      if (l.bulbs) for (const b of l.bulbs) b.emissiveIntensity = 3 * f;
+      flickS += (f - flickS) * Math.min(1, 0.25 + Math.random() * 0.2); // filament lag: no hard on/off steps
+      if (l.light) l.light.intensity = 9 * flickS;
+      if (l.spot) l.spot.intensity = 140 * flickS;
+      if (l.glow) (l.glow.material as THREE.SpriteMaterial).opacity = 0.45 * flickS;
+      if (l.cone) {
+        const u = (l.cone.material as THREE.ShaderMaterial).uniforms;
+        u.uI.value = flickS;
+        u.uTime.value = t;
+      }
+      if (l.bulbs) for (const b of l.bulbs) b.emissiveIntensity = 1.8 * flickS;
       if (l.approach) {
         // drifts toward the lens while the camera is level with it
         const near = Math.max(0, 1 - Math.abs(l.base.y - camY) / 22);
