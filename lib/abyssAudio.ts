@@ -312,6 +312,66 @@ export function createAbyssAudio() {
     n.start(t);
     n.stop(t + 0.8);
 
+    // the bite on the glass: a jaw-slam thud, then the pane gives in a spray of cracks
+    const slam = (at: number, gain: number) => {
+      const o = ctx.createOscillator();
+      o.frequency.setValueAtTime(160, at);
+      o.frequency.exponentialRampToValueAtTime(38, at + 0.12);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.0001, at);
+      og.gain.exponentialRampToValueAtTime(1.6 * gain, at + 0.004);
+      og.gain.exponentialRampToValueAtTime(0.0001, at + 0.25);
+      o.connect(drive(6)).connect(og).connect(scareOut);
+      o.start(at);
+      o.stop(at + 0.3);
+      // the crunch of teeth on glass
+      const c = ctx.createBufferSource();
+      c.buffer = whiteBuf;
+      const cb = ctx.createBiquadFilter();
+      cb.type = "bandpass";
+      cb.frequency.value = 1800;
+      cb.Q.value = 0.8;
+      const cg = ctx.createGain();
+      cg.gain.setValueAtTime(0.0001, at);
+      cg.gain.exponentialRampToValueAtTime(0.9 * gain, at + 0.003);
+      cg.gain.exponentialRampToValueAtTime(0.0001, at + 0.09);
+      c.connect(cb).connect(cg).connect(scareOut);
+      c.start(at);
+      c.stop(at + 0.12);
+    };
+    slam(t + 0.14, 1); // the jaws slam shut on the glass
+    slam(t + 0.52, 0.7); // the second chomp
+    // glass cracking: a burst of tiny bright ticks spreading out over half a second, with a ringing pane
+    for (let i = 0; i < 34; i++) {
+      const at = t + 0.01 + Math.pow(Math.random(), 1.8) * 0.6;
+      const c = ctx.createBufferSource();
+      c.buffer = whiteBuf;
+      const hp2 = ctx.createBiquadFilter();
+      hp2.type = "highpass";
+      hp2.frequency.value = 3000 + Math.random() * 5000;
+      const g = ctx.createGain();
+      const v = 0.25 + Math.random() * 0.45;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(v, at + 0.001);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.015 + Math.random() * 0.03);
+      c.connect(hp2).connect(g).connect(scareOut);
+      g.connect(reverb);
+      c.start(at);
+      c.stop(at + 0.06);
+    }
+    for (const f of [2630, 3910, 5270]) {
+      const o = ctx.createOscillator();
+      o.frequency.value = f * (0.97 + Math.random() * 0.06);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.05, t + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+      o.connect(g).connect(scareOut);
+      g.connect(reverb);
+      o.start(t);
+      o.stop(t + 1.5);
+    }
+
     // the heart races after the hit
     for (let i = 0; i < 8; i++) {
       thump(t + 0.9 + i * 0.36, 1);
@@ -390,6 +450,73 @@ export function createAbyssAudio() {
 
   let lastScare = abyss.scare;
   let lastPing = abyss.ping;
+  let lastSpawn = abyss.spawn;
+
+  /** The rise: sonar pings closing in, a low pressure swell, then the rush of water as it tears past. */
+  const spawnCue = (t: number) => {
+    // sonar: a pure ping with a long tail, each one sooner than the last
+    let at = t;
+    let gap = 0.62;
+    for (let i = 0; i < 6; i++) {
+      const o = ctx.createOscillator();
+      o.frequency.value = 1180;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(0.16 + i * 0.03, at + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.5);
+      o.connect(g).connect(scareOut);
+      g.connect(reverb);
+      o.start(at);
+      o.stop(at + 0.55);
+      at += gap;
+      gap *= 0.72;
+    }
+    // pressure swell from below
+    const sw = ctx.createOscillator();
+    sw.type = "sawtooth";
+    sw.frequency.setValueAtTime(28, t);
+    sw.frequency.exponentialRampToValueAtTime(55, t + 2.4);
+    const swLp = ctx.createBiquadFilter();
+    swLp.type = "lowpass";
+    swLp.frequency.value = 140;
+    const swG = ctx.createGain();
+    swG.gain.setValueAtTime(0.0001, t);
+    swG.gain.exponentialRampToValueAtTime(0.5, t + 1.8);
+    swG.gain.exponentialRampToValueAtTime(0.0001, t + 3.4);
+    sw.connect(swLp).connect(swG).connect(scareOut);
+    sw.start(t);
+    sw.stop(t + 3.5);
+    // the rush: filtered noise sweeping up and past, with a sub hit as it crosses the lens
+    const r = ctx.createBufferSource();
+    r.buffer = whiteBuf;
+    r.loop = true;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.Q.value = 0.9;
+    bp.frequency.setValueAtTime(180, t + 1.8);
+    bp.frequency.exponentialRampToValueAtTime(1600, t + 2.6);
+    bp.frequency.exponentialRampToValueAtTime(220, t + 3.6);
+    const rg = ctx.createGain();
+    rg.gain.setValueAtTime(0.0001, t + 1.8);
+    rg.gain.exponentialRampToValueAtTime(0.75, t + 2.6);
+    rg.gain.exponentialRampToValueAtTime(0.0001, t + 3.9);
+    r.connect(bp).connect(rg).connect(scareOut);
+    rg.connect(reverb);
+    r.start(t + 1.8);
+    r.stop(t + 4);
+    const sub = ctx.createOscillator();
+    sub.frequency.setValueAtTime(70, t + 2.6);
+    sub.frequency.exponentialRampToValueAtTime(24, t + 3.6);
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.0001, t + 2.6);
+    sg.gain.exponentialRampToValueAtTime(1.3, t + 2.62);
+    sg.gain.exponentialRampToValueAtTime(0.0001, t + 3.8);
+    sub.connect(sg).connect(scareOut);
+    sub.start(t + 2.6);
+    sub.stop(t + 3.9);
+    // and the heart
+    for (let i = 0; i < 6; i++) thump(t + 3 + i * 0.42, 0.8);
+  };
 
   /** Crystal ping on click: inharmonic sine partials ringing out into the reverb. */
   const ping = (t: number) => {
@@ -442,6 +569,10 @@ export function createAbyssAudio() {
     if (abyss.ping !== lastPing) {
       lastPing = abyss.ping;
       ping(t + 0.005);
+    }
+    if (abyss.spawn !== lastSpawn) {
+      lastSpawn = abyss.spawn;
+      spawnCue(t + 0.01);
     }
     if (abyss.scare !== lastScare) {
       lastScare = abyss.scare;

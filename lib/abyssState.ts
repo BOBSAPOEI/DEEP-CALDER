@@ -8,6 +8,8 @@ export const abyss = {
   scare: 0,
   /** 1 during the blackout right before the scare (audio ducks to silence) */
   hush: 0,
+  /** increments when the megalodon first rises out of the deep (the audio plays the spawn cue) */
+  spawn: 0,
   /** increments on each click/tap on a 3D object (a crystal ping) */
   ping: 0,
 };

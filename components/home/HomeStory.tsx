@@ -188,6 +188,12 @@ export function HomeStory() {
       ))}
 
       <p ref={zoneLabel} className="zone-label" aria-hidden="true" />
+      <div className="sonar" aria-hidden="true">
+        <span className="sonar-ring" />
+        <span className="sonar-txt">
+          Sonar contact · below · <b id="sonar-range">320</b> m
+        </span>
+      </div>
 
       <div className="manifesto" aria-label="Manifesto">
         {MANIFESTO.map((line, i) => (
