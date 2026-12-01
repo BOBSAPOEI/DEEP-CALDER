@@ -163,6 +163,13 @@ export function createMegalodon(L = 14) {
   let model: THREE.Object3D | null = null;
   let jaw: THREE.Object3D | null = null;
   let skull: THREE.Object3D | null = null;
+  // the jaw hinge, in skull space: the rig's own Jaw pivot sits too far back and low, so rotating
+  // about it swings the chin back through the throat. The bite rotates about a point near the corner
+  // of the mouth instead (found by comparing renders), so the chin drops down and forward like a real one.
+  const hinge = new THREE.Vector3();
+  let haveHinge = false;
+  const jawAxis = new THREE.Vector3();
+  const jawTurn = new THREE.Quaternion();
   const rimU = { value: 0.35 };
   let eyeMat: THREE.MeshStandardMaterial | null = null;
   // eyeshine: two soft red glows riding the skull, seen long before the body is
@@ -296,6 +303,14 @@ export function createMegalodon(L = 14) {
           tm.geometry.computeBoundingBox();
           const c = tm.geometry.boundingBox!.getCenter(new THREE.Vector3()).applyMatrix4(tm.matrixWorld);
           mouthMark.position.copy(head.worldToLocal(c));
+          const jb = scene.getObjectByName("Jaw");
+          if (jb) {
+            const tb = tm.geometry.boundingBox!.clone().applyMatrix4(tm.matrixWorld);
+            const tc = tb.getCenter(new THREE.Vector3());
+            const corner = head.worldToLocal(new THREE.Vector3(tb.min.x + (tb.max.x - tb.min.x) * 0.06, tc.y, tc.z));
+            hinge.copy(jb.position).lerp(corner, 0.3);
+            haveHinge = true;
+          }
         }
         head.add(mouthMark);
         // eyes: the eye geometry's bind-pose box holds both; put a glow on each side
@@ -347,7 +362,16 @@ export function createMegalodon(L = 14) {
     // a real bite: the snout lifts first and the lower jaw drops, instead of the jaw swinging off its hinge
     const lift = Math.pow(Math.max(0, gape - 0.08) / 0.92, 0.7);
     if (skull) skull.rotateZ(0.09 * lift); // just a slight lift: the lower jaw does the biting
-    if (jaw) jaw.rotateZ(-0.52 * gape);
+    if (jaw) {
+      const a = -0.6 * gape;
+      if (haveHinge) {
+        // rotate about the hinge: move the bone's pivot around it by the same turn
+        jawAxis.set(0, 0, 1).applyQuaternion(jaw.quaternion);
+        jawTurn.setFromAxisAngle(jawAxis, a);
+        jaw.position.sub(hinge).applyQuaternion(jawTurn).add(hinge);
+      }
+      jaw.rotateZ(a);
+    }
     // remember where the mouth sits on the body while the jaws are shut; aiming uses this fixed point,
     // so opening and snapping the jaws never swings the whole body around
     if (gape < 0.12 && mouthMark.parent) {
