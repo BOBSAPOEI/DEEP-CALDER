@@ -162,6 +162,23 @@ export function createMegalodon(L = 14) {
   const materials: THREE.Material[] = [];
   let model: THREE.Object3D | null = null;
   let jaw: THREE.Object3D | null = null;
+  let eyeMat: THREE.MeshStandardMaterial | null = null;
+  // eyeshine: two soft red glows riding the skull, seen long before the body is
+  const glowTex = (() => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d")!;
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, "rgba(255,235,220,1)");
+    gr.addColorStop(0.18, "rgba(255,60,30,0.9)");
+    gr.addColorStop(0.5, "rgba(180,10,0,0.25)");
+    gr.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  })();
+  const glowMat = new THREE.SpriteMaterial({ map: glowTex, color: "#ffffff", transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const glows = [new THREE.Sprite(glowMat), new THREE.Sprite(glowMat)];
   // a marker riding the skull at the centre of the teeth: the point that must meet the lens in the bite
   const mouthMark = new THREE.Object3D();
   // a cold red glow deep in the gullet, only visible when the jaws are open
@@ -212,8 +229,9 @@ export function createMegalodon(L = 14) {
           if (src.name === "eye") {
             s0.roughness = 0.12; // not mirror-sharp: avoids specular spikes past the HDR range
             s0.envMapIntensity = 2;
-            s0.emissive = new THREE.Color("#3a0606");
-            s0.emissiveIntensity = 0.6;
+            s0.emissive = new THREE.Color("#ff1a0a");
+            s0.emissiveIntensity = 0.06;
+            eyeMat = s0;
           }
           materials.push(src);
           return src;
@@ -265,6 +283,27 @@ export function createMegalodon(L = 14) {
           mouthMark.position.copy(head.worldToLocal(c));
         }
         head.add(mouthMark);
+        // eyes: the eye geometry's bind-pose box holds both; put a glow on each side
+        let eyeMesh: THREE.Mesh | null = null;
+        scene.traverse((o) => {
+          const me = o as THREE.Mesh;
+          if (me.isMesh && !Array.isArray(me.material) && me.material.name === "eye") eyeMesh = me;
+        });
+        const em = eyeMesh as THREE.Mesh | null;
+        if (em) {
+          em.geometry.computeBoundingBox();
+          const bb = em.geometry.boundingBox!.clone().applyMatrix4(em.matrixWorld);
+          const c = bb.getCenter(new THREE.Vector3());
+          const half = bb.getSize(new THREE.Vector3());
+          const hs = head.getWorldScale(new THREE.Vector3()).x || 1;
+          glows.forEach((gl, i) => {
+            // the eyes sit at the two ends of the box's widest horizontal axis
+            const off = half.z > half.x ? new THREE.Vector3(0, 0, (i ? 1 : -1) * half.z * 0.36) : new THREE.Vector3((i ? 1 : -1) * half.x * 0.36, 0, 0);
+            gl.position.copy(head.worldToLocal(c.clone().add(off)));
+            gl.scale.setScalar((L * 0.075) / hs);
+            head.add(gl);
+          });
+        }
         throat.position.set(-0.25, -0.1, 0); // behind the jaw hinge, inside the mouth (bone space)
         head.add(throat);
       }
@@ -299,6 +338,8 @@ export function createMegalodon(L = 14) {
     mixer?.stopAllAction();
     model?.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     materials.forEach((m) => m.dispose());
+    glowMat.dispose();
+    glowTex.dispose();
     textures.forEach((t) => t.dispose());
   }
 
@@ -308,5 +349,12 @@ export function createMegalodon(L = 14) {
     return mouthMark.parent ? mouthMark.getWorldPosition(out) : root.getWorldPosition(out);
   }
 
-  return { root, update, mouth, dispose, ready: () => model !== null };
+  /** 0–1: the eyes catch the light and burn red in the dark (the spawn's first sign of it). */
+  function eyeGlow(v: number) {
+    if (eyeMat) eyeMat.emissiveIntensity = 0.06 + v * 16;
+    glowMat.opacity = v;
+    glows.forEach((g) => (g.visible = v > 0.01));
+  }
+
+  return { root, update, mouth, eyeGlow, dispose, ready: () => model !== null };
 }

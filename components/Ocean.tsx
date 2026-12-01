@@ -11,6 +11,7 @@ import { createBackdrop, createCinema } from "@/lib/cinema";
 import { abyss } from "@/lib/abyssState";
 import { SEG, WORLD, camYAt, depthAt, smooth } from "@/lib/dive";
 import { createFishSchool } from "@/lib/fishSchool";
+import { createBubbles } from "@/lib/bubbles";
 
 /**
  * The dive: a fixed WebGL layer driven by the dive timeline (lib/dive.ts).
@@ -446,6 +447,20 @@ export function Ocean() {
     const fish = createFishSchool({ mobile, reduced });
     scene.add(fish.mesh);
     const schoolC = new THREE.Vector3();
+    // THE RISE — how the megalodon first shows itself, on the way down through the midnight zone:
+    // sonar contact, two red eyes far below in the black, then it tears straight up past the lens in a
+    // wake of bubbles, crests above, and sinks back into the deep to wait.
+    const spawn = { state: (reduced ? "done" : "wait") as "wait" | "run" | "done", t0: 0, thumped: false };
+    const bubbles = createBubbles(mobile ? 260 : 420);
+    bubbles.setPixelRatio(dpr);
+    scene.add(bubbles.points);
+    const sp0 = new THREE.Vector3();
+    const sp1 = new THREE.Vector3();
+    const sp2 = new THREE.Vector3();
+    const spRight = new THREE.Vector3();
+    const spUp = new THREE.Vector3();
+    const spWake = new THREE.Vector3();
+    const sonarRange = () => document.getElementById("sonar-range");
     const schoolH = new THREE.Vector3();
     let sharkY = WORLD.abyssTop - 45; // waits below, rises into view on the plunge
     let theta = Math.PI * 0.85;
@@ -529,6 +544,7 @@ export function Ocean() {
       dpr = Math.round(v * 4) / 4;
       renderer.setPixelRatio(dpr);
       cinema.setPixelRatio(dpr);
+      bubbles.setPixelRatio(dpr);
       snowMat.uniforms.uPixel.value = dpr;
       resize();
       document.documentElement.dataset.dpr = String(dpr);
@@ -638,11 +654,82 @@ export function Ocean() {
       let sz = CZ + Math.sin(theta) * RZ;
       let sy = sharkY + Math.sin(theta * 2) * 3;
 
+      let bite = Math.min(1, spook) * 0.55; // touched, it bares its teeth
+      // ── THE RISE ──
+      let spawnOrient: "" | "cam" | "vel" = "";
+      let spawnDim = 0; // lights sink while it is down there
+      let rumble = 0;
+      let eyes = 0;
+      if (spawn.state === "wait" && camY < WORLD.chaptersEnd - 30 && shark.ready()) {
+        spawn.state = "run";
+        spawn.t0 = clock.elapsedTime;
+        spawn.thumped = false;
+        abyss.spawn++;
+        document.documentElement.dataset.spawn = "warn";
+      }
+      if (spawn.state === "run") {
+        const T = (clock.elapsedTime - spawn.t0) * slowScare;
+        camera.getWorldDirection(fwd);
+        spRight.crossVectors(fwd, THREE.Object3D.DEFAULT_UP).normalize();
+        spUp.crossVectors(spRight, fwd).normalize();
+        const L = SHARK_L;
+        // far below in front, the pass just off-centre of the lens, the crest up and to the left
+        sp0.copy(camera.position).addScaledVector(fwd, L * 1.6).addScaledVector(spUp, -L * 0.42).addScaledVector(spRight, L * 0.08);
+        sp1.copy(camera.position).addScaledVector(fwd, L * 0.55).addScaledVector(spRight, L * 0.06).addScaledVector(spUp, -L * 0.05);
+        sp2.copy(camera.position).addScaledVector(fwd, L * 0.85).addScaledVector(spRight, -L * 0.3).addScaledVector(spUp, L * 0.7);
+        if (T < 1.8) {
+          // contact: just the eyes, burning far below, creeping up
+          const k = T / 1.8;
+          const p0 = sp0.clone().addScaledVector(spUp, L * 0.12 * k);
+          sx = p0.x;
+          sy = p0.y;
+          sz = p0.z;
+          spawnOrient = "cam";
+          spawnDim = Math.min(1, T / 0.6);
+          eyes = Math.min(1, T / 0.9) * (Math.sin(T * 3.1) > -0.85 ? 1 : 0.1); // one slow blink
+          if (sonarRange()) sonarRange()!.textContent = String(Math.round(320 - 260 * k));
+        } else if (T < 3.5) {
+          // the rise: it comes up fast, passing right across the lens
+          if (document.documentElement.dataset.spawn !== "rise") document.documentElement.dataset.spawn = "rise";
+          const u = (T - 1.8) / 1.7;
+          const s2 = u * u * (3 - 2 * u);
+          const a = 1 - s2;
+          // quadratic bezier through the pass point
+          const cx = 2 * sp1.x - 0.5 * (sp0.x + sp2.x);
+          const cy = 2 * sp1.y - 0.5 * (sp0.y + sp2.y);
+          const cz = 2 * sp1.z - 0.5 * (sp0.z + sp2.z);
+          sx = a * a * sp0.x + 2 * a * s2 * cx + s2 * s2 * sp2.x;
+          sy = a * a * sp0.y + 2 * a * s2 * cy + s2 * s2 * sp2.y;
+          sz = a * a * sp0.z + 2 * a * s2 * cz + s2 * s2 * sp2.z;
+          spawnOrient = "vel";
+          spawnDim = 1 - s2 * 0.6;
+          eyes = Math.max(0, 1 - u * 1.5);
+          rumble = Math.exp(-Math.pow((s2 - 0.5) * 5, 2)); // peaks as it passes the lens
+          bite = Math.max(bite, Math.sin(u * Math.PI) * 0.45);
+          // the wake: bubbles torn off its flanks and tail
+          spWake.set(sx - lastShark.x, sy - lastShark.y, sz - lastShark.z).multiplyScalar(-0.15 / Math.max(dt, 1e-3));
+          bubbles.emit(shark.root.position, L * 0.25, Math.ceil((mobile ? 90 : 160) * dt * (0.4 + rumble)), spWake);
+          if (sonarRange()) sonarRange()!.textContent = String(Math.max(0, Math.round(60 * (1 - u * 2))));
+        } else if (T < 6) {
+          // it rolls over the top and sinks back into the deep, into its circuit
+          if (document.documentElement.dataset.spawn) delete document.documentElement.dataset.spawn;
+          const u = (T - 3.5) / 2.5;
+          const e = u * u * (3 - 2 * u);
+          sx = sp2.x + (sx - sp2.x) * e;
+          sy = sp2.y + (sy - sp2.y) * e;
+          sz = sp2.z + (sz - sp2.z) * e;
+          spawnOrient = u < 0.7 ? "vel" : "";
+        } else {
+          spawn.state = "done";
+        }
+      }
+      shark.eyeGlow(eyes);
+
       // ── JUMP SCARE ── the first time we reach the abyss: the lights die, a beat of silence,
       // then the megalodon comes out of the black straight at the lens, hits, and peels away past the camera.
       const inAbyss = camY < WORLD.abyssTop + 3 && !finaleOn;
       if (scare.state === "cool" && camY > WORLD.chaptersEnd && clock.elapsedTime - scare.t0 > 15) scare.state = "armed";
-      if (scare.state === "armed" && inAbyss && shark.ready() && !reduced) {
+      if (scare.state === "armed" && inAbyss && shark.ready() && !reduced && spawn.state !== "run") {
         scare.state = "run";
         scare.t0 = clock.elapsedTime;
         scare.fired = false;
@@ -650,7 +737,6 @@ export function Ocean() {
       }
       let hush = 0;
       let lunge = 0;
-      let bite = Math.min(1, spook) * 0.55; // touched, it bares its teeth
       let centre = 0; // how strongly the mouth is pinned to the lens axis
       let joltX = 0;
       let joltY = 0;
@@ -721,8 +807,13 @@ export function Ocean() {
       abyss.hush = hush;
 
       shark.root.position.set(sx, sy, sz);
-      shark.root.visible = !(finaleOn && scare.state !== "run");
-      if (scare.state === "run" && (clock.elapsedTime - scare.t0) * slowScare < 2.6) {
+      shark.root.visible = spawn.state !== "wait" && !(finaleOn && scare.state !== "run");
+      if (spawnOrient === "cam") {
+        shark.root.lookAt(camera.position);
+      } else if (spawnOrient === "vel") {
+        ahead.set(sx - lastShark.x, sy - lastShark.y, sz - lastShark.z);
+        if (ahead.lengthSq() > 1e-6) shark.root.lookAt(ahead.normalize().add(shark.root.position));
+      } else if (scare.state === "run" && (clock.elapsedTime - scare.t0) * slowScare < 2.6) {
         shark.root.lookAt(camera.position); // jaws first
       } else if (scare.state === "run") {
         ahead.set(sx - lastShark.x, sy - lastShark.y, sz - lastShark.z);
@@ -769,7 +860,8 @@ export function Ocean() {
         fish.update({ dt, t, camera, center: schoolC, heading: schoolH, form, visible: vis, pointer: interact.pointer });
       }
 
-      const lit = 1 - hush * 0.92; // the blackout
+      bubbles.update(dt, t);
+      const lit = (1 - hush * 0.92) * (1 - spawnDim * 0.6) * (rumble > 0.3 ? 0.55 + 0.45 * Math.abs(Math.sin(t * 47)) : 1); // blackout, the dim before the rise, flicker as it passes
       deep.intensity = (1 - sunny) * 1.8 * lit + lunge * 1.2;
       deep.position.set(-6, camY + 20, 10);
       deep.target.position.set(0, camY, -10);
@@ -790,8 +882,8 @@ export function Ocean() {
         camera.fov = fov;
         camera.updateProjectionMatrix();
       }
-      if ((threat > 0.5 || flash > 0) && !reduced) {
-        const k = Math.max((threat - 0.5) * 0.2, flash * 1.4);
+      if ((threat > 0.5 || flash > 0 || rumble > 0.02) && !reduced) {
+        const k = Math.max((threat - 0.5) * 0.2, flash * 1.4, rumble * 0.45);
         camera.position.x += n1(t * 23.0) * k;
         camera.position.y += n1(t * 19.0 + 5.0) * k;
       }
@@ -816,6 +908,8 @@ export function Ocean() {
       document.removeEventListener("visibilitychange", onVis);
       shark.dispose();
       fish.dispose();
+      bubbles.dispose();
+      delete document.documentElement.dataset.spawn;
       interact.dispose();
       seabed.dispose();
       titanic.dispose();
