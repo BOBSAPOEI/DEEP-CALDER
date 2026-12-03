@@ -68,6 +68,22 @@ function normalTile(height: HTMLCanvasElement, strength: number) {
   return c;
 }
 
+/** contrast(c) brightness(b) saturate(k), in that order, as the CSS filter functions define them */
+function gradeByHand(g: CanvasRenderingContext2D, W: number, H: number, c: number, b: number, k: number) {
+  const img = g.getImageData(0, 0, W, H);
+  const d = img.data;
+  const cl = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+  for (let i = 0; i < d.length; i += 4) {
+    const r = cl(cl((d[i] / 255 - 0.5) * c + 0.5) * b);
+    const gg = cl(cl((d[i + 1] / 255 - 0.5) * c + 0.5) * b);
+    const bb = cl(cl((d[i + 2] / 255 - 0.5) * c + 0.5) * b);
+    d[i] = cl((0.213 + 0.787 * k) * r + (0.715 - 0.715 * k) * gg + (0.072 - 0.072 * k) * bb) * 255;
+    d[i + 1] = cl((0.213 - 0.213 * k) * r + (0.715 + 0.285 * k) * gg + (0.072 - 0.072 * k) * bb) * 255;
+    d[i + 2] = cl((0.213 - 0.213 * k) * r + (0.715 - 0.715 * k) * gg + (0.072 + 0.928 * k) * bb) * 255;
+  }
+  g.putImageData(img, 0, 0);
+}
+
 /**
  * HD skin: the model ships 1024² / 512² textures, which go soft up close. Upscale them with
  * high-quality filtering, grade them darker for the abyss, and layer tiling micro-detail on top.
@@ -92,9 +108,12 @@ async function hdSkin(W: number) {
   const ag = a.getContext("2d")!;
   ag.imageSmoothingEnabled = true;
   ag.imageSmoothingQuality = "high";
-  ag.filter = "contrast(1.22) brightness(0.8) saturate(0.8)";
+  // Safari before 18 has no canvas filters: there the same grade is applied to the pixels by hand
+  const canFilter = typeof ag.filter === "string";
+  if (canFilter) ag.filter = "contrast(1.22) brightness(0.8) saturate(0.8)";
   ag.drawImage(albedo, 0, 0, W, H);
-  ag.filter = "none";
+  if (canFilter) ag.filter = "none";
+  else gradeByHand(ag, W, H, 1.22, 0.8, 0.8);
   ag.globalCompositeOperation = "overlay";
   ag.globalAlpha = 0.22;
   ag.fillStyle = ag.createPattern(fine, "repeat")!;

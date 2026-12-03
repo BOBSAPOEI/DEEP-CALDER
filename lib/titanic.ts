@@ -438,29 +438,35 @@ export function createTitanic(mobile: boolean) {
 
   let ghostT = 0;
   let ghostOn = 1;
+  // scratch vectors for the per-frame light rig (no garbage every frame)
+  const fwd = new THREE.Vector3();
+  const right = new THREE.Vector3();
+  const aimA = new THREE.Vector3();
+  const aimB = new THREE.Vector3();
   /** hush: the scare blackout; camera: to steer the ROV lights */
   function update(t: number, camera: THREE.Camera, deep: number, hush: number) {
     if (!placed) return;
     root.visible = deep > 0.05;
     if (!root.visible) return;
     const on = deep * (1 - hush);
-    const fwd = new THREE.Vector3();
     camera.getWorldDirection(fwd);
-    const right = new THREE.Vector3().crossVectors(fwd, camera.up).normalize();
-    const aim = bow.localToWorld(new THREE.Vector3(0.9 * L, DEPTH * 0.75, HALF_B)); // the starboard bow
-    const aim2 = bow.localToWorld(new THREE.Vector3(0.7 * L, DEPTH + 4, HALF_B * 0.5)); // bridge and forward funnel
+    right.crossVectors(fwd, camera.up).normalize();
+    const aim = bow.localToWorld(aimA.set(0.9 * L, DEPTH * 0.75, HALF_B)); // the starboard bow
+    const aim2 = bow.localToWorld(aimB.set(0.7 * L, DEPTH + 4, HALF_B * 0.5)); // bridge and forward funnel
     spots.forEach((s, k) => {
-      s.position.copy(camera.position).addScaledVector(right, k ? 5 : -5).add(new THREE.Vector3(0, -2.5, 0));
-      s.target.position.copy(k ? aim2 : aim).add(new THREE.Vector3(Math.sin(t * 0.3 + k) * 2, 0, Math.cos(t * 0.23 + k) * 2));
+      s.position.copy(camera.position).addScaledVector(right, k ? 5 : -5).y -= 2.5;
+      s.target.position.copy(k ? aim2 : aim);
+      s.target.position.x += Math.sin(t * 0.3 + k) * 2;
+      s.target.position.z += Math.cos(t * 0.23 + k) * 2;
       s.intensity = 520 * on;
       const bm = beams[k];
       bm.position.copy(s.position);
       bm.lookAt(s.target.position);
     });
     (beamMat.uniforms.uI as { value: number }).value = on;
-    rimLight.position.copy(bow.localToWorld(new THREE.Vector3(0.68 * L, DEPTH + 26, -26)));
+    rimLight.position.copy(bow.localToWorld(aimA.set(0.68 * L, DEPTH + 26, -26)));
     rimLight.intensity = 900 * on;
-    fill.position.copy(bow.localToWorld(new THREE.Vector3(0.6 * L, DEPTH + 4, 30)));
+    fill.position.copy(bow.localToWorld(aimA.set(0.6 * L, DEPTH + 4, 30)));
     fill.intensity = 260 * on;
     // the lit windows breathe, and sometimes go out
     if (t > ghostT) {

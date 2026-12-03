@@ -28,6 +28,10 @@ export function Header() {
   }
   useEffect(() => {
     document.documentElement.classList.toggle("menu-open", menu);
+    if (!menu) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [menu]);
 
   const atEnd = !home || p > 0.965;

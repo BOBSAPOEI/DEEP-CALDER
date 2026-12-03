@@ -633,10 +633,28 @@ export function createAbyssAudio() {
   };
   const timer = window.setInterval(tick, 80);
 
+  // a hidden tab (or a phone app in the background) goes quiet, and picks up again on return
+  const quiet = () => {}; // a refused resume (no recent tap on iOS) just leaves it silent until the next toggle
+  const onVis = () => {
+    if (document.hidden) {
+      if (ctx.state === "running") ctx.suspend().catch(quiet);
+    } else if (on && ctx.state !== "running") ctx.resume().catch(quiet);
+  };
+  document.addEventListener("visibilitychange", onVis);
+
   return {
     set(v: boolean) {
       on = v;
-      if (ctx.state === "suspended") ctx.resume();
+      // "interrupted" (iOS, after a call or the app switcher) needs a resume as much as "suspended"
+      if (ctx.state !== "running" && ctx.state !== "closed") ctx.resume().catch(quiet);
+      if (v) {
+        // only what happens from now on makes a sound: a scare, rise or bite that played out while
+        // the sound was off must not all go off at once when it is turned back on
+        lastScare = abyss.scare;
+        lastPing = abyss.ping;
+        lastSpawn = abyss.spawn;
+        lastChomp = abyss.chomp;
+      }
       const t = now();
       master.gain.cancelScheduledValues(t);
       master.gain.setTargetAtTime(v ? 0.8 : 0, t, 0.6);
@@ -649,7 +667,8 @@ export function createAbyssAudio() {
     },
     dispose() {
       window.clearInterval(timer);
-      ctx.close();
+      document.removeEventListener("visibilitychange", onVis);
+      ctx.close().catch(quiet);
     },
   };
 }

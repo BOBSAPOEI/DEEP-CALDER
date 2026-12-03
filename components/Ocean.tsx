@@ -591,9 +591,13 @@ export function Ocean() {
     const BASE_Z = 17; // pulled back to keep the old framing with the longer lens
     // Perlin-ish 1D noise for the handheld camera
     const n1 = (x: number) => Math.sin(x) * 0.5 + Math.sin(x * 2.17 + 1.3) * 0.3 + Math.sin(x * 4.73 + 2.1) * 0.2;
+    let sized = "";
     const resize = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
+      const key = `${w}x${h}@${dpr}`;
+      if (key === sized) return; // nothing changed: keep the render targets as they are
+      sized = key;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       // ~45 mm lens: 38° vertical on landscape; on portrait screens hold the same horizontal angle (capped)
@@ -613,9 +617,12 @@ export function Ocean() {
     let visible = true;
     const onVis = () => {
       visible = !document.hidden;
+      // the frame queued before the tab was hidden is still pending: cancel it, or every return
+      // to the tab would start one more render loop running alongside the others
+      cancelAnimationFrame(raf);
       if (visible) {
-        clock.getDelta();
-        loop();
+        clock.getDelta(); // no catch-up jump for the time spent away
+        raf = requestAnimationFrame(loop);
       }
     };
     document.addEventListener("visibilitychange", onVis);
@@ -780,7 +787,8 @@ export function Ocean() {
       let spawnDim = 0; // lights sink while it is down there
       let rumble = 0;
       let eyes = 0;
-      if (spawn.state === "wait" && camY < WORLD.chaptersEnd - 30 && shark.ready()) {
+      // (not at the finale: if the model only finishes loading down there, it waits until we are back up in the dark)
+      if (spawn.state === "wait" && camY < WORLD.chaptersEnd - 30 && !finaleOn && shark.ready()) {
         spawn.state = "run";
         spawn.t0 = clock.elapsedTime;
         spawn.thumped = false;
@@ -1003,7 +1011,7 @@ export function Ocean() {
       deep.position.set(-6, camY + 20, 10);
       deep.target.position.set(0, camY, -10);
       // in the rush the light rides just in front of the snout, so the face is what you see
-      if (lunge > 0 && scare.state === "run") sharkLight.position.copy(camera.position).addScaledVector(fwd, 1).add(new THREE.Vector3(0, 5, 0));
+      if (lunge > 0 && scare.state === "run") sharkLight.position.copy(camera.position).addScaledVector(fwd, 1).y += 5;
       else sharkLight.position.set(sx, sy + SHARK_L * 0.35, sz + 6);
       sharkLight.intensity = scare.state === "run" && lunge > 0 ? 220 - 140 * lunge * lunge : (1 - sunny) * 42 * lit; // dims as it closes so the skin never blows out
       sharkLight.distance = scare.state === "run" ? 140 : 45; // a headlamp that reaches the shark as it comes out of the dark
@@ -1052,8 +1060,10 @@ export function Ocean() {
       interact.dispose();
       seabed.dispose();
       titanic.dispose();
+      delete document.documentElement.dataset.scare;
       abyss.depth = 0;
       abyss.threat = 0;
+      abyss.hush = 0; // leaving mid-blackout must not keep the sound ducked on the next page
       cinema.dispose();
       scene.traverse((o) => {
         const mm = o as THREE.Mesh;
@@ -1070,6 +1080,12 @@ export function Ocean() {
         (mm.material as THREE.Material | undefined)?.dispose();
       });
       pmrem.dispose();
+      // leave the context clean for whoever gets this canvas next (React's development double mount
+      // does): three.js makes its placeholder 3D textures before it sets any unpack flags, and a
+      // FLIP_Y left on by an image texture makes that upload fail with INVALID_OPERATION
+      const gl = renderer.getContext();
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       renderer.dispose();
     };
   }, []);

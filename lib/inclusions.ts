@@ -16,6 +16,14 @@ export type Inclusion = {
 type Bag = { dispose: () => void }[];
 const keepIn = (bag: Bag) => <T extends { dispose: () => void }>(x: T) => (bag.push(x), x);
 const approach = (v: number, to: number, rate: number, dt: number) => v + (to - v) * (1 - Math.exp(-rate * dt));
+/**
+ * Glowing, see-through parts inside the ice. The ice is a transmission material, and three.js only
+ * draws opaque-list objects into the picture the ice refracts; anything marked `transparent` is drawn
+ * after the ice and hidden behind its front face. So these stay out of the transparent list
+ * (`transparent: false`) and glow additively instead, drawn after the solid scene (renderOrder 1)
+ * without writing depth.
+ */
+const GLOW = { transparent: false, blending: THREE.AdditiveBlending } as const;
 
 /** A jellyfish: a frilled, translucent bell that pulses and trailing tentacles that sway with it. */
 export function createJellyfish(r: number): Inclusion {
@@ -47,20 +55,20 @@ export function createJellyfish(r: number): Inclusion {
     new THREE.MeshPhysicalMaterial({
       color: "#bfe9ff",
       roughness: 0.15,
-      transparent: true,
       opacity: 0.55,
       side: THREE.DoubleSide,
       emissive: new THREE.Color("#5fd6ff"),
       emissiveIntensity: 0.35,
       depthWrite: false,
       iridescence: 0.6,
+      ...GLOW,
     }),
   );
   const bell = new THREE.Mesh(bellGeo, bellMat);
   root.add(bell);
   // inner glowing gonads: four soft rings
   const ringGeo = keep(new THREE.TorusGeometry(r * 0.12, r * 0.03, 10, 32));
-  const glowMat = keep(new THREE.MeshBasicMaterial({ color: new THREE.Color("#ff9be0").multiplyScalar(1.6), transparent: true, opacity: 0.8, toneMapped: false }));
+  const glowMat = keep(new THREE.MeshBasicMaterial({ color: new THREE.Color("#ff9be0").multiplyScalar(1.6), opacity: 0.8, toneMapped: false, depthWrite: false, ...GLOW }));
   for (let i = 0; i < 4; i++) {
     const g = new THREE.Mesh(ringGeo, glowMat);
     const a = (i / 4) * Math.PI * 2;
@@ -71,16 +79,18 @@ export function createJellyfish(r: number): Inclusion {
   // tentacles: lines whose points are re-laid every frame
   const T = 14;
   const SEG = 22;
-  const lineMat = keep(new THREE.LineBasicMaterial({ color: new THREE.Color("#a8eaff").multiplyScalar(1.3), transparent: true, opacity: 0.7, toneMapped: false }));
+  const lineMat = keep(new THREE.LineBasicMaterial({ color: new THREE.Color("#a8eaff").multiplyScalar(1.3), opacity: 0.7, toneMapped: false, depthWrite: false, ...GLOW }));
   const tentacles: { geo: THREE.BufferGeometry; a: number; len: number; ph: number }[] = [];
   for (let i = 0; i < T; i++) {
     const geo = keep(new THREE.BufferGeometry());
     geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array((SEG + 1) * 3), 3));
-    root.add(new THREE.Line(geo, lineMat));
+    const line = new THREE.Line(geo, lineMat);
+    line.frustumCulled = false; // its points move every frame, so its first bounding sphere is no guide
+    root.add(line);
     tentacles.push({ geo, a: (i / T) * Math.PI * 2, len: r * (0.75 + Math.random() * 0.4), ph: Math.random() * 6 });
   }
   // oral arms: a few thicker frilly ribbons
-  const armMat = keep(new THREE.MeshStandardMaterial({ color: "#ffd2f0", emissive: new THREE.Color("#ff8fd6"), emissiveIntensity: 0.5, transparent: true, opacity: 0.7, side: THREE.DoubleSide }));
+  const armMat = keep(new THREE.MeshStandardMaterial({ color: "#ffd2f0", emissive: new THREE.Color("#ff8fd6"), emissiveIntensity: 0.5, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false, ...GLOW }));
   const arms: THREE.Mesh[] = [];
   for (let i = 0; i < 4; i++) {
     const g = keep(new THREE.PlaneGeometry(r * 0.12, r * 0.7, 1, 16));
@@ -90,6 +100,7 @@ export function createJellyfish(r: number): Inclusion {
     arms.push(m);
     root.add(m);
   }
+  root.traverse((o) => (o.renderOrder = 1)); // after the solid scene, so nothing behind paints over the glow
   let hover = 0;
   let hoverT = 0;
   let jet = 0;
@@ -419,13 +430,13 @@ export function createPlanktonVortex(r: number): Inclusion {
           vec3 c = mix(vec3(0.2, 0.9, 1.0), vec3(0.75, 0.5, 1.0), fract(vS * 9.0));
           gl_FragColor = vec4(c, smoothstep(0.5, 0.0, d) * tw * 0.9);
         }`,
-      transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      ...GLOW,
     }),
   );
   const pts = new THREE.Points(geo, mat);
   pts.frustumCulled = false;
+  pts.renderOrder = 1;
   const root = new THREE.Group();
   root.add(pts);
   root.rotation.x = 0.5;
