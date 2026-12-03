@@ -926,7 +926,11 @@ export function Ocean() {
           document.documentElement.dataset.scare = "done";
         }
       }
-      if (crackHold > 0) crackHold -= dt;
+      if (finaleOn) {
+        // the call to action gets clean glass: a crack still on screen clears quickly
+        crackHold = 0;
+        crackV = Math.max(0, crackV - dt * 1.6);
+      } else if (crackHold > 0) crackHold -= dt;
       else crackV = Math.max(0, crackV - dt * 0.45);
       abyss.hush = hush;
 
