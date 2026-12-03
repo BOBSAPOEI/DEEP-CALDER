@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
-import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeVertices, toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createMegalodon } from "@/lib/megalodon";
 import { createSeabed, SEABED_Y } from "@/lib/seabed";
 import { createTitanic } from "@/lib/titanic";
@@ -110,7 +110,7 @@ const rayFrag = /* glsl */ `
 function crystalGeometry(r: number, seed: number, stretch: number) {
   // Antarctic brash ice: a few big calving cuts (near-vertical cliffs), a flat top and bottom, the whole
   // chunk wider than it is tall, its edges softened a little the way sea water melts and rounds them.
-  const g = new THREE.IcosahedronGeometry(1, 5); // non-indexed: every facet keeps crisp, flat normals
+  const g = new THREE.IcosahedronGeometry(1, 12); // dense enough that the worn surface reads smooth, not as a mosaic
   const pos = g.attributes.position as THREE.BufferAttribute;
   let s = seed;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -136,8 +136,8 @@ function crystalGeometry(r: number, seed: number, stretch: number) {
     const wob = 1 + (Math.sin(v.x * 5.1 + seed) * Math.sin(v.y * 4.3) * Math.sin(v.z * 4.7 + seed)) * 0.045 + Math.sin(v.x * 17 + v.z * 13 + seed) * 0.008;
     pos.setXYZ(i, v.x * r * 1.12 * wob, v.y * r * stretch * 0.82 * wob, v.z * r * 1.05 * wob);
   }
-  g.computeVertexNormals();
-  return g;
+  // smooth shading across the gently worn surface, crisp only where two cuts meet at a real edge
+  return toCreasedNormals(g, Math.PI / 6);
 }
 
 /** Snow crust: the upward-facing facets of an ice chunk, lifted a hair off the surface. */
@@ -146,18 +146,23 @@ function snowCap(src: THREE.BufferGeometry, r: number) {
   const n = src.attributes.normal as THREE.BufferAttribute;
   const out: number[] = [];
   const nrm: number[] = [];
+  const col: number[] = [];
   for (let i = 0; i < p.count; i += 3) {
     const ny = (n.getY(i) + n.getY(i + 1) + n.getY(i + 2)) / 3;
-    if (ny < 0.78) continue; // only the tops that really face up
+    if (ny < 0.5) continue;
     for (let k = 0; k < 3; k++) {
       // lift straight up (not along each facet's normal) so neighbouring crust facets stay sealed, no seams
       out.push(p.getX(i + k), p.getY(i + k) + r * 0.012, p.getZ(i + k));
       nrm.push(n.getX(i + k), n.getY(i + k), n.getZ(i + k));
+      // the crust thins out softly toward the steeper sides instead of stopping at a jagged triangle edge
+      const a = THREE.MathUtils.smoothstep(n.getY(i + k), 0.55, 0.9);
+      col.push(1, 1, 1, a);
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(out, 3));
   g.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 4));
   return g;
 }
 
@@ -427,7 +432,7 @@ export function Ocean() {
     clearIceMat.attenuationColor = new THREE.Color(0x8fd2f2);
     clearIceMat.attenuationDistance = 6;
     // wind-packed snow crusting the tops: matte, slightly translucent at the edges, faintly sparkling
-    const crustMat = new THREE.MeshStandardMaterial({ color: 0xc9d9e4, roughness: 1, metalness: 0, transparent: true, opacity: 0.68, envMapIntensity: 0.25, normalMap: frost, normalScale: new THREE.Vector2(1, 1) }); // matte, never brighter than the light it gets
+    const crustMat = new THREE.MeshStandardMaterial({ color: 0xc9d9e4, vertexColors: true, roughness: 1, metalness: 0, transparent: true, opacity: 0.68, envMapIntensity: 0.25, normalMap: frost, normalScale: new THREE.Vector2(1, 1) }); // matte, never brighter than the light it gets
     const coreMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: new THREE.Color(0xf2f6ff), emissiveIntensity: 0.38 });
     type Ice = { g: THREE.Group; spin: THREE.Vector3; baseY: number; bob: number; sway?: boolean; inc?: Pick<Inclusion, "update"> };
     const ices: Ice[] = [];
