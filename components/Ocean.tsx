@@ -494,6 +494,7 @@ export function Ocean() {
       interact.add({ hit: body, spin: body, scaleNode: grp, onHover: (on) => inc?.hover(on), onClick: () => inc?.click() });
       // on phones the hero crystal floats above the wordmark instead of beside it
       if (mobile && i === 0) grp.position.set(2.4, 6.6, -4);
+      else if (mobile && i === 1) grp.position.set(-3.1, 5.6, -6); // clear of the wordmark on a narrow screen
       else grp.position.set(mobile ? x * 0.55 : x, y, z);
       scene.add(grp);
       ices.push({
@@ -988,7 +989,7 @@ export function Ocean() {
           schoolInit = true;
         } else schoolC.lerp(schoolT, 1 - Math.pow(0.00002, dt));
         const form = abyssForm;
-        const vis = p > SEG.abyss[0] - 0.012 && p < SEG.finale[0] + 0.02 ? 1 : 0;
+        const vis = p > SEG.abyss[0] - 0.012 && p < SEG.finale[0] - 0.004 ? 1 : 0; // gone before the call to action arrives
         fish.update({ dt, t, camera, center: schoolC, heading: schoolH, form, visible: vis, pointer: interact.pointer, scatter: scatterKick, hunter: shark.root.position });
       }
 

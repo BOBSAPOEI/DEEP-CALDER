@@ -41,7 +41,7 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
   const k = mobile ? 0.55 : 1; // pull things toward the centre on narrow screens
   const PROPS: Prop[] = [
     { id: "marble_bust_01", size: 3, pos: [mobile ? 3.4 : 6, mobile ? -23.5 : -27, mobile ? -4 : 2], rot: [0.3, 0.8, -0.2], loadBelow: 10, float: true, tint: 0x9aa6b2 },
-    { id: "gothic_statue", size: 9, pos: [3 * k, -79, 4], rot: [0.15, -0.6, 0.4], loadBelow: -15, float: true, tint: 0xa4b4c2 },
+    { id: "gothic_statue", size: 9, pos: [mobile ? -1.4 : 3, -79, 4], rot: [0.15, -0.6, 0.4], loadBelow: -15, float: true, tint: 0xa4b4c2 },
     // a gas mask drifting up to the glass in the twilight, just before the plunge
     { id: "old_gas_mask", size: 3, pos: [1.8 * k, -59, -2], rot: [0.25, 0.15, -0.2], loadBelow: -10, float: true, approach: 6, tint: 0x9aa4ab },
     // a grandfather clock tumbling through the dark on the way down

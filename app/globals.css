@@ -2391,3 +2391,24 @@ html[data-spawn="rise"] .home > .sonar {
     display: none;
   }
 }
+
+/* ── final polish: the finale reads cleanly over the lit sea floor ── */
+.home > .finale::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 72%;
+  background: linear-gradient(to top, rgba(3, 5, 10, 0.82), rgba(3, 5, 10, 0.5) 45%, rgba(3, 5, 10, 0));
+  pointer-events: none;
+  z-index: -1;
+}
+.home > .finale .finale-k {
+  color: #d5deea;
+}
+@media (max-width: 640px) {
+  /* keep the arrow on the same line as the words */
+  .home > .finale .finale-cta {
+    white-space: nowrap;
+    font-size: 9.4vw;
+  }
+}

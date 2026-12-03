@@ -59,6 +59,14 @@ export default function CreditsPage() {
             <span>Modelled in code by Calder</span>
           </li>
           <li>
+            <span>The jellyfish, ammonite, pocket watch, coral and plankton held in the ice</span>
+            <span>Modelled in code by Calder</span>
+          </li>
+          <li>
+            <span>The lanternfish school and the CALDER shoal</span>
+            <span>Modelled in code by Calder</span>
+          </li>
+          <li>
             <span>The liner wreck</span>
             <span>Modelled in code by Calder (after the wreck of RMS Titanic)</span>
           </li>

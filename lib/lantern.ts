@@ -171,6 +171,7 @@ export function createOilLantern() {
   const lagUp = new THREE.Vector3(0, 1, 0);
   const prevUp = new THREE.Vector3(0, 1, 0);
   const tmpQ = new THREE.Quaternion();
+  const lean = new THREE.Vector2();
   let gutter = 0;
   let seed = Math.random() * 100;
 
@@ -186,7 +187,7 @@ export function createOilLantern() {
     // the flame swings toward world-up a little behind the lantern, so it leans against the motion
     lagUp.lerp(localUp, 1 - Math.exp(-7 * dt)).normalize();
     flame.quaternion.copy(tmpQ.setFromUnitVectors(up, lagUp));
-    const lean = new THREE.Vector2(localUp.x - lagUp.x, localUp.z - lagUp.z).multiplyScalar(-6);
+    lean.set(localUp.x - lagUp.x, localUp.z - lagUp.z).multiplyScalar(-6);
     // a living flame: steady, breathing, with the odd draught; guttering when moved hard
     seed += dt;
     const breathe = 0.9 + Math.sin(t * 2.3) * 0.03 + Math.sin(t * 7.7 + seed) * 0.025 + Math.sin(t * 17.3) * 0.015;
