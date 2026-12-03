@@ -71,10 +71,13 @@ export function createSakura(r: number) {
   const petal = petalGeometry(r);
   disposables.push(petal);
   const blossom = new THREE.Group();
+  const petals: { m: THREE.Mesh; baseX: number }[] = [];
+  const loose: { m: THREE.Mesh; a: number; rad: number; z: number; spin: THREE.Vector3 }[] = [];
   for (let i = 0; i < 5; i++) {
     const m = new THREE.Mesh(petal, petalMat);
     m.rotation.z = (i / 5) * Math.PI * 2 + (Math.random() - 0.5) * 0.08;
     m.rotation.x = -0.18 + (Math.random() - 0.5) * 0.1; // open, cupped forward
+    petals.push({ m, baseX: m.rotation.x });
     blossom.add(m);
   }
 
@@ -118,13 +121,39 @@ export function createSakura(r: number) {
   for (let i = 0; i < 4; i++) {
     const m = new THREE.Mesh(small, petalMat);
     const a = i * 1.7 + 0.4;
-    m.position.set(Math.cos(a) * r * 1.25, Math.sin(a) * r * 1.0, (i % 2 ? 1 : -1) * r * 0.35);
+    const z = (i % 2 ? 1 : -1) * r * 0.35;
+    m.position.set(Math.cos(a) * r * 1.25, Math.sin(a) * r * 1.0, z);
     m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    loose.push({ m, a, rad: r * 1.15, z, spin: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5) });
     root.add(m);
   }
 
+  // alive: it breathes open a little; hover opens it wide, a click sends the loose petals swirling round it
+  let hover = 0;
+  let hoverT = 0;
+  let swirl = 0;
+  const ease = (v: number, to: number, k: number, dt: number) => v + (to - v) * (1 - Math.exp(-k * dt));
+  const update = (dt: number, t: number) => {
+    hover = ease(hover, hoverT, 3, dt);
+    swirl = Math.max(0, swirl - dt * 0.35);
+    const open = 0.04 * Math.sin(t * 0.8) + hover * 0.38;
+    for (const p of petals) p.m.rotation.x = p.baseX - open;
+    blossom.rotation.z += dt * (0.05 + hover * 0.3);
+    petalMat.emissiveIntensity = 0.22 + hover * 0.25;
+    for (const l of loose) {
+      l.a += dt * (0.08 + swirl * swirl * 4);
+      const rr = l.rad * (1 + swirl * 0.15);
+      l.m.position.set(Math.cos(l.a) * rr, Math.sin(l.a) * rr * 0.85, l.z + Math.sin(t + l.a) * r * 0.05);
+      l.m.rotation.x += l.spin.x * dt * (0.3 + swirl * 6);
+      l.m.rotation.y += l.spin.y * dt * (0.3 + swirl * 6);
+    }
+  };
+
   return {
     root,
+    update,
+    hover: (on: boolean) => (hoverT = on ? 1 : 0),
+    click: () => (swirl = 1),
     dispose: () => disposables.forEach((d) => d.dispose()),
   };
 }

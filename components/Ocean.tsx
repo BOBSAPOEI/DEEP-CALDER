@@ -13,6 +13,7 @@ import { SEG, WORLD, camYAt, depthAt, smooth } from "@/lib/dive";
 import { createFishSchool } from "@/lib/fishSchool";
 import { createBubbles } from "@/lib/bubbles";
 import { createSakura } from "@/lib/sakura";
+import { createAmmonite, createCoral, createJellyfish, createPlanktonVortex, createPocketWatch, type Inclusion } from "@/lib/inclusions";
 
 /**
  * The dive: a fixed WebGL layer driven by the dive timeline (lib/dive.ts).
@@ -388,9 +389,18 @@ export function Ocean() {
     clearIceMat.dispersion = 0.06;
     clearIceMat.attenuationDistance = 9;
     const coreMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: new THREE.Color(0xf2f6ff), emissiveIntensity: 0.38 });
-    type Ice = { g: THREE.Group; spin: THREE.Vector3; baseY: number; bob: number; sway?: boolean };
+    type Ice = { g: THREE.Group; spin: THREE.Vector3; baseY: number; bob: number; sway?: boolean; inc?: Pick<Inclusion, "update"> };
     const ices: Ice[] = [];
     const sakuras: ReturnType<typeof createSakura>[] = [];
+    const inclusions: Inclusion[] = [];
+    // what is frozen in each clear block (by its index in ICE), and how big it is relative to the block
+    const INCLUDE: Record<number, [(r: number) => Inclusion, number]> = {
+      2: [createJellyfish, 0.5],
+      4: [createAmmonite, 0.6],
+      7: [createPocketWatch, 0.62],
+      9: [createCoral, 0.58],
+      11: [createPlanktonVortex, 0.8],
+    };
     // pointer interaction: hover / drag-to-spin / click on every 3D object
     const interact = createInteraction(camera, scene, { reduced, onPing: () => abyss.ping++ });
     const ICE = [
@@ -412,19 +422,28 @@ export function Ocean() {
       const grp = new THREE.Group();
       const body = new THREE.Group(); // spins as one: the ice and the cloud frozen inside it
       const geo = crystalGeometry(r, 11 + i * 17, st);
-      body.add(new THREE.Mesh(geo, i === 0 ? clearIceMat : core ? iceMat : darkIceMat));
+      body.add(new THREE.Mesh(geo, i === 0 || INCLUDE[i] ? clearIceMat : core ? iceMat : darkIceMat));
       const shell = new THREE.Mesh(geo, shellMat);
       shell.renderOrder = 2;
       body.add(shell);
+      let inc: Pick<Inclusion, "update" | "hover" | "click"> | undefined;
       if (i === 0) {
         // the hero block holds a cherry blossom frozen mid-bloom, facing out of the ice
         const blossom = createSakura(r * 0.6);
         blossom.root.rotation.set(-0.15, 0.25, 0.3);
         body.add(blossom.root);
         sakuras.push(blossom);
+        inc = blossom;
+      } else if (INCLUDE[i]) {
+        // the other clear blocks each hold something alive: hover quickens it, a tap sets it off
+        const [make, k] = INCLUDE[i];
+        const it = make(r * k);
+        body.add(it.root);
+        inclusions.push(it);
+        inc = it;
       } else if (core) body.add(new THREE.Mesh(coreGeometry(r, 5 + i * 3, st), coreMat));
       grp.add(body);
-      interact.add({ hit: body, spin: body, scaleNode: grp });
+      interact.add({ hit: body, spin: body, scaleNode: grp, onHover: (on) => inc?.hover(on), onClick: () => inc?.click() });
       // on phones the hero crystal floats above the wordmark instead of beside it
       if (mobile && i === 0) grp.position.set(2.4, 6.6, -4);
       else grp.position.set(mobile ? x * 0.55 : x, y, z);
@@ -435,6 +454,7 @@ export function Ocean() {
         baseY: grp.position.y,
         bob: Math.random() * 6,
         sway: i === 0, // the blossom block turns gently back and forth so the flower keeps facing out
+        inc,
       });
     });
 
@@ -655,6 +675,7 @@ export function Ocean() {
       // ice
       for (const ice of ices) {
         const near = Math.abs(ice.g.position.y - camY) < 40;
+        if (near && ice.inc) ice.inc.update(dt, t);
         ice.g.visible = near;
         if (!near) continue;
         if (ice.sway) {
@@ -972,6 +993,7 @@ export function Ocean() {
       shark.dispose();
       fish.dispose();
       sakuras.forEach((b) => b.dispose());
+      inclusions.forEach((b) => b.dispose());
       bubbles.dispose();
       delete document.documentElement.dataset.spawn;
       interact.dispose();
