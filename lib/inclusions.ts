@@ -77,14 +77,14 @@ export function createJellyfish(r: number): Inclusion {
     const geo = keep(new THREE.BufferGeometry());
     geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array((SEG + 1) * 3), 3));
     root.add(new THREE.Line(geo, lineMat));
-    tentacles.push({ geo, a: (i / T) * Math.PI * 2, len: r * (1.0 + Math.random() * 0.6), ph: Math.random() * 6 });
+    tentacles.push({ geo, a: (i / T) * Math.PI * 2, len: r * (0.75 + Math.random() * 0.4), ph: Math.random() * 6 });
   }
   // oral arms: a few thicker frilly ribbons
   const armMat = keep(new THREE.MeshStandardMaterial({ color: "#ffd2f0", emissive: new THREE.Color("#ff8fd6"), emissiveIntensity: 0.5, transparent: true, opacity: 0.7, side: THREE.DoubleSide }));
   const arms: THREE.Mesh[] = [];
   for (let i = 0; i < 4; i++) {
-    const g = keep(new THREE.PlaneGeometry(r * 0.12, r * 0.9, 1, 16));
-    g.translate(0, -r * 0.45, 0);
+    const g = keep(new THREE.PlaneGeometry(r * 0.12, r * 0.7, 1, 16));
+    g.translate(0, -r * 0.35, 0);
     const m = new THREE.Mesh(g, armMat);
     m.rotation.y = (i / 4) * Math.PI;
     arms.push(m);

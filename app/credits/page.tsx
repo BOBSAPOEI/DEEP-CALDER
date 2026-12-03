@@ -51,7 +51,7 @@ export default function CreditsPage() {
             </li>
           ))}
           <li>
-            <span>The pendant lamp</span>
+            <span>The oil lantern</span>
             <span>Modelled in code by Calder</span>
           </li>
           <li>

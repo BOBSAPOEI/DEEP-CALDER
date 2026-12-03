@@ -108,27 +108,56 @@ const rayFrag = /* glsl */ `
  * big flat facets, sharp ridges, an irregular silhouette — plus a whisper of noise so no facet is perfect.
  */
 function crystalGeometry(r: number, seed: number, stretch: number) {
+  // Antarctic brash ice: a few big calving cuts (near-vertical cliffs), a flat top and bottom, the whole
+  // chunk wider than it is tall, its edges softened a little the way sea water melts and rounds them.
   const g = new THREE.IcosahedronGeometry(1, 5); // non-indexed: every facet keeps crisp, flat normals
   const pos = g.attributes.position as THREE.BufferAttribute;
   let s = seed;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  const planes: { n: THREE.Vector3; d: number }[] = [];
-  const count = 10 + Math.floor(rnd() * 5);
+  const planes: { n: THREE.Vector3; d: number }[] = [
+    { n: new THREE.Vector3((rnd() - 0.5) * 0.25, 1, (rnd() - 0.5) * 0.25).normalize(), d: 0.5 + rnd() * 0.12 }, // flat, slightly tilted top
+    { n: new THREE.Vector3((rnd() - 0.5) * 0.3, -1, (rnd() - 0.5) * 0.3).normalize(), d: 0.55 + rnd() * 0.15 }, // underside
+  ];
+  const count = 6 + Math.floor(rnd() * 4);
   for (let i = 0; i < count; i++) {
-    const n = new THREE.Vector3(rnd() * 2 - 1, (rnd() * 2 - 1) * 1.2, rnd() * 2 - 1).normalize();
-    planes.push({ n, d: 0.4 + rnd() * 0.26 }); // many deep cuts → flat, angular facets all round
+    const a = (i / count) * Math.PI * 2 + rnd() * 1.1;
+    // cliffs: steep faces leaning at different angles, cut to different depths
+    const n = new THREE.Vector3(Math.cos(a), (rnd() - 0.5) * 0.9, Math.sin(a)).normalize();
+    planes.push({ n, d: 0.5 + rnd() * 0.32 });
   }
   const v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
     for (const p of planes) {
       const k = v.dot(p.n);
-      if (k > p.d) v.addScaledVector(p.n, p.d - k);
+      if (k > p.d) v.addScaledVector(p.n, (p.d - k) * 0.97 + (k - p.d) * 0.03 * Math.sin(v.x * 9 + v.z * 7)); // cut, with a faint melt ripple
     }
-    const wob = 1 + Math.sin(v.x * 7.1 + seed) * Math.sin(v.y * 6.3) * Math.sin(v.z * 5.7 + seed) * 0.025;
-    pos.setXYZ(i, v.x * r * wob, v.y * r * stretch * wob, v.z * r * wob);
+    // sculpted, wave-worn surface on top of the cuts
+    const wob = 1 + (Math.sin(v.x * 5.1 + seed) * Math.sin(v.y * 4.3) * Math.sin(v.z * 4.7 + seed)) * 0.045 + Math.sin(v.x * 17 + v.z * 13 + seed) * 0.008;
+    pos.setXYZ(i, v.x * r * 1.12 * wob, v.y * r * stretch * 0.82 * wob, v.z * r * 1.05 * wob);
   }
   g.computeVertexNormals();
+  return g;
+}
+
+/** Snow crust: the upward-facing facets of an ice chunk, lifted a hair off the surface. */
+function snowCap(src: THREE.BufferGeometry, r: number) {
+  const p = src.attributes.position as THREE.BufferAttribute;
+  const n = src.attributes.normal as THREE.BufferAttribute;
+  const out: number[] = [];
+  const nrm: number[] = [];
+  for (let i = 0; i < p.count; i += 3) {
+    const ny = (n.getY(i) + n.getY(i + 1) + n.getY(i + 2)) / 3;
+    if (ny < 0.78) continue; // only the tops that really face up
+    for (let k = 0; k < 3; k++) {
+      // lift straight up (not along each facet's normal) so neighbouring crust facets stay sealed, no seams
+      out.push(p.getX(i + k), p.getY(i + k) + r * 0.012, p.getZ(i + k));
+      nrm.push(n.getX(i + k), n.getY(i + k), n.getZ(i + k));
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(out, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
   return g;
 }
 
@@ -340,8 +369,8 @@ export function Ocean() {
       ior: 1.31,
       roughness: 0.1,
       metalness: 0,
-      attenuationColor: new THREE.Color(0xb3c8e2),
-      attenuationDistance: 4.5,
+      attenuationColor: new THREE.Color(0x5fb8e6), // glacial blue that deepens with thickness
+      attenuationDistance: 2.6,
       specularIntensity: 1,
       clearcoat: 1,
       clearcoatRoughness: 0.08,
@@ -351,8 +380,8 @@ export function Ocean() {
       envMapIntensity: 3.2,
     });
     const darkIceMat = iceMat.clone();
-    darkIceMat.attenuationColor = new THREE.Color(0x4a5d78);
-    darkIceMat.attenuationDistance = 1.8;
+    darkIceMat.attenuationColor = new THREE.Color(0x1f6f9e); // old, dense blue ice
+    darkIceMat.attenuationDistance = 1.4;
     darkIceMat.roughness = 0.2;
     darkIceMat.envMapIntensity = 2;
     // facet shell: per-facet key light + fresnel edges, layered additively over the glass so every face of the
@@ -360,22 +389,30 @@ export function Ocean() {
     const shellMat = new THREE.ShaderMaterial({
       uniforms: { uKey: { value: new THREE.Vector3(-0.4, 0.85, 0.35).normalize() } },
       vertexShader: /* glsl */ `
-        varying vec3 vN; varying vec3 vV;
+        varying vec3 vN; varying vec3 vV; varying vec3 vO;
         void main() {
           vN = normalize(normalMatrix * normal);
+          vO = position;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           vV = normalize(-mv.xyz);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
-        uniform vec3 uKey; varying vec3 vN; varying vec3 vV;
+        uniform vec3 uKey; varying vec3 vN; varying vec3 vV; varying vec3 vO;
         void main() {
           vec3 n = normalize(vN);
           vec3 key = normalize((viewMatrix * vec4(uKey, 0.0)).xyz);
           float lam = max(dot(n, key), 0.0);
           float spec = pow(max(dot(reflect(-key, n), vV), 0.0), 40.0);
           float fres = pow(1.0 - max(dot(n, vV), 0.0), 3.0);
-          vec3 c = vec3(0.55, 0.7, 0.9) * (lam * 0.16 + fres * 0.5) + vec3(1.0) * spec * 0.9;
+          vec3 c = vec3(0.45, 0.78, 0.95) * (lam * 0.16 + fres * 0.5) + vec3(1.0) * spec * 0.9;
+          // annual layers of compacted snow: fine, slightly wavy horizontal bands through the ice
+          // irregular: two frequencies, warped, and fading in and out across the block
+          float warp = sin(vO.x * 2.3 + vO.z * 1.7) * 1.6 + sin(vO.x * 5.9 - vO.z * 4.1) * 0.5;
+          float band = sin(vO.y * 17.0 + warp) * 0.6 + sin(vO.y * 41.0 + warp * 1.7) * 0.4;
+          float mottle = 0.5 + 0.5 * sin(vO.x * 3.7 + vO.y * 2.1 + vO.z * 2.9); // ("patch" is a reserved word in GLSL)
+          c += vec3(0.6, 0.85, 1.0) * smoothstep(0.82, 1.0, band) * 0.03 * mottle;
+          c += vec3(0.1, 0.35, 0.55) * smoothstep(0.3, -0.6, vO.y) * 0.05; // deeper blue low in the block
           gl_FragColor = vec4(c, 1.0);
         }`,
       transparent: true,
@@ -387,7 +424,10 @@ export function Ocean() {
     clearIceMat.roughness = 0.02;
     clearIceMat.thickness = 1.1;
     clearIceMat.dispersion = 0.06;
-    clearIceMat.attenuationDistance = 9;
+    clearIceMat.attenuationColor = new THREE.Color(0x8fd2f2);
+    clearIceMat.attenuationDistance = 6;
+    // wind-packed snow crusting the tops: matte, slightly translucent at the edges, faintly sparkling
+    const crustMat = new THREE.MeshStandardMaterial({ color: 0xc9d9e4, roughness: 1, metalness: 0, transparent: true, opacity: 0.68, envMapIntensity: 0.25, normalMap: frost, normalScale: new THREE.Vector2(1, 1) }); // matte, never brighter than the light it gets
     const coreMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: new THREE.Color(0xf2f6ff), emissiveIntensity: 0.38 });
     type Ice = { g: THREE.Group; spin: THREE.Vector3; baseY: number; bob: number; sway?: boolean; inc?: Pick<Inclusion, "update"> };
     const ices: Ice[] = [];
@@ -395,11 +435,11 @@ export function Ocean() {
     const inclusions: Inclusion[] = [];
     // what is frozen in each clear block (by its index in ICE), and how big it is relative to the block
     const INCLUDE: Record<number, [(r: number) => Inclusion, number]> = {
-      2: [createJellyfish, 0.5],
-      4: [createAmmonite, 0.6],
-      7: [createPocketWatch, 0.62],
-      9: [createCoral, 0.58],
-      11: [createPlanktonVortex, 0.8],
+      2: [createJellyfish, 0.4],
+      4: [createAmmonite, 0.5],
+      7: [createPocketWatch, 0.5],
+      9: [createCoral, 0.52],
+      11: [createPlanktonVortex, 0.7],
     };
     // pointer interaction: hover / drag-to-spin / click on every 3D object
     const interact = createInteraction(camera, scene, { reduced, onPing: () => abyss.ping++ });
@@ -426,10 +466,13 @@ export function Ocean() {
       const shell = new THREE.Mesh(geo, shellMat);
       shell.renderOrder = 2;
       body.add(shell);
+      const snow = new THREE.Mesh(snowCap(geo, r), crustMat);
+      snow.renderOrder = 3;
+      body.add(snow);
       let inc: Pick<Inclusion, "update" | "hover" | "click"> | undefined;
       if (i === 0) {
         // the hero block holds a cherry blossom frozen mid-bloom, facing out of the ice
-        const blossom = createSakura(r * 0.6);
+        const blossom = createSakura(r * 0.52);
         blossom.root.rotation.set(-0.15, 0.25, 0.3);
         body.add(blossom.root);
         sakuras.push(blossom);
