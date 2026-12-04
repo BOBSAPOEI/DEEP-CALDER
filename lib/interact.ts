@@ -36,6 +36,7 @@ export function createInteraction(camera: THREE.PerspectiveCamera, scene: THREE.
   scene.add(light);
   const center = new THREE.Vector3();
   const box = new THREE.Box3();
+  const LIGHT_OFFSET = new THREE.Vector3(0, 1.5, 4);
 
   const st = (t: Target) => {
     let s = state.get(t);
@@ -104,6 +105,16 @@ export function createInteraction(camera: THREE.PerspectiveCamera, scene: THREE.
     moved = true;
   };
   document.addEventListener("pointerleave", onLeave);
+  document.documentElement.addEventListener("pointerleave", onLeave);
+  // a finger is not a cursor: once it lifts (or the browser takes it over to scroll), nothing stays
+  // hovered and the fish word and the snow stop parting around the spot where it last touched
+  const onTouchEnd = (e: PointerEvent) => {
+    if (e.pointerType !== "touch") return;
+    if (e.type === "pointercancel") down = null;
+    onLeave();
+  };
+  window.addEventListener("pointerup", onTouchEnd, { passive: true });
+  window.addEventListener("pointercancel", onTouchEnd, { passive: true });
 
   function pick() {
     moved = false;
@@ -173,7 +184,7 @@ export function createInteraction(camera: THREE.PerspectiveCamera, scene: THREE.
     const h = dragging ?? hovered;
     if (h) {
       box.setFromObject(h.hit).getCenter(center);
-      light.position.copy(center).add(new THREE.Vector3(0, 1.5, 4));
+      light.position.copy(center).add(LIGHT_OFFSET);
     }
     light.intensity += ((h ? 40 : 0) - light.intensity) * (1 - Math.exp(-dt * 6));
   }
@@ -190,7 +201,10 @@ export function createInteraction(camera: THREE.PerspectiveCamera, scene: THREE.
     window.removeEventListener("pointerdown", onTouch);
     window.removeEventListener("pointerdown", onMouseDown);
     window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointerup", onTouchEnd);
+    window.removeEventListener("pointercancel", onTouchEnd);
     document.removeEventListener("pointerleave", onLeave);
+    document.documentElement.removeEventListener("pointerleave", onLeave);
     document.documentElement.style.cursor = "";
     scene.remove(light);
     light.dispose();

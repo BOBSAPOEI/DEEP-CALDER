@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
-import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeVertices, toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createMegalodon } from "@/lib/megalodon";
 import { createSeabed, SEABED_Y } from "@/lib/seabed";
 import { createTitanic } from "@/lib/titanic";
@@ -12,6 +12,8 @@ import { abyss } from "@/lib/abyssState";
 import { SEG, WORLD, camYAt, depthAt, smooth } from "@/lib/dive";
 import { createFishSchool } from "@/lib/fishSchool";
 import { createBubbles } from "@/lib/bubbles";
+import { createSakura } from "@/lib/sakura";
+import { createAmmonite, createCoral, createJellyfish, createPlanktonVortex, createPocketWatch, type Inclusion } from "@/lib/inclusions";
 
 /**
  * The dive: a fixed WebGL layer driven by the dive timeline (lib/dive.ts).
@@ -106,27 +108,61 @@ const rayFrag = /* glsl */ `
  * big flat facets, sharp ridges, an irregular silhouette — plus a whisper of noise so no facet is perfect.
  */
 function crystalGeometry(r: number, seed: number, stretch: number) {
-  const g = new THREE.IcosahedronGeometry(1, 5); // non-indexed: every facet keeps crisp, flat normals
+  // Antarctic brash ice: a few big calving cuts (near-vertical cliffs), a flat top and bottom, the whole
+  // chunk wider than it is tall, its edges softened a little the way sea water melts and rounds them.
+  const g = new THREE.IcosahedronGeometry(1, 12); // dense enough that the worn surface reads smooth, not as a mosaic
   const pos = g.attributes.position as THREE.BufferAttribute;
   let s = seed;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  const planes: { n: THREE.Vector3; d: number }[] = [];
-  const count = 10 + Math.floor(rnd() * 5);
+  const planes: { n: THREE.Vector3; d: number }[] = [
+    { n: new THREE.Vector3((rnd() - 0.5) * 0.25, 1, (rnd() - 0.5) * 0.25).normalize(), d: 0.5 + rnd() * 0.12 }, // flat, slightly tilted top
+    { n: new THREE.Vector3((rnd() - 0.5) * 0.3, -1, (rnd() - 0.5) * 0.3).normalize(), d: 0.55 + rnd() * 0.15 }, // underside
+  ];
+  const count = 6 + Math.floor(rnd() * 4);
   for (let i = 0; i < count; i++) {
-    const n = new THREE.Vector3(rnd() * 2 - 1, (rnd() * 2 - 1) * 1.2, rnd() * 2 - 1).normalize();
-    planes.push({ n, d: 0.4 + rnd() * 0.26 }); // many deep cuts → flat, angular facets all round
+    const a = (i / count) * Math.PI * 2 + rnd() * 1.1;
+    // cliffs: steep faces leaning at different angles, cut to different depths
+    const n = new THREE.Vector3(Math.cos(a), (rnd() - 0.5) * 0.9, Math.sin(a)).normalize();
+    planes.push({ n, d: 0.5 + rnd() * 0.32 });
   }
   const v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
     for (const p of planes) {
       const k = v.dot(p.n);
-      if (k > p.d) v.addScaledVector(p.n, p.d - k);
+      if (k > p.d) v.addScaledVector(p.n, (p.d - k) * 0.97 + (k - p.d) * 0.03 * Math.sin(v.x * 9 + v.z * 7)); // cut, with a faint melt ripple
     }
-    const wob = 1 + Math.sin(v.x * 7.1 + seed) * Math.sin(v.y * 6.3) * Math.sin(v.z * 5.7 + seed) * 0.025;
-    pos.setXYZ(i, v.x * r * wob, v.y * r * stretch * wob, v.z * r * wob);
+    // sculpted, wave-worn surface on top of the cuts
+    const wob = 1 + (Math.sin(v.x * 5.1 + seed) * Math.sin(v.y * 4.3) * Math.sin(v.z * 4.7 + seed)) * 0.045 + Math.sin(v.x * 17 + v.z * 13 + seed) * 0.008;
+    pos.setXYZ(i, v.x * r * 1.12 * wob, v.y * r * stretch * 0.82 * wob, v.z * r * 1.05 * wob);
   }
-  g.computeVertexNormals();
+  // smooth shading across the gently worn surface, crisp only where two cuts meet at a real edge
+  return toCreasedNormals(g, Math.PI / 6);
+}
+
+/** Snow crust: the upward-facing facets of an ice chunk, lifted a hair off the surface. */
+function snowCap(src: THREE.BufferGeometry, r: number) {
+  const p = src.attributes.position as THREE.BufferAttribute;
+  const n = src.attributes.normal as THREE.BufferAttribute;
+  const out: number[] = [];
+  const nrm: number[] = [];
+  const col: number[] = [];
+  for (let i = 0; i < p.count; i += 3) {
+    const ny = (n.getY(i) + n.getY(i + 1) + n.getY(i + 2)) / 3;
+    if (ny < 0.5) continue;
+    for (let k = 0; k < 3; k++) {
+      // lift straight up (not along each facet's normal) so neighbouring crust facets stay sealed, no seams
+      out.push(p.getX(i + k), p.getY(i + k) + r * 0.012, p.getZ(i + k));
+      nrm.push(n.getX(i + k), n.getY(i + k), n.getZ(i + k));
+      // the crust thins out softly toward the steeper sides instead of stopping at a jagged triangle edge
+      const a = THREE.MathUtils.smoothstep(n.getY(i + k), 0.55, 0.9);
+      col.push(1, 1, 1, a);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(out, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 4));
   return g;
 }
 
@@ -338,8 +374,8 @@ export function Ocean() {
       ior: 1.31,
       roughness: 0.1,
       metalness: 0,
-      attenuationColor: new THREE.Color(0xb3c8e2),
-      attenuationDistance: 4.5,
+      attenuationColor: new THREE.Color(0x5fb8e6), // glacial blue that deepens with thickness
+      attenuationDistance: 2.6,
       specularIntensity: 1,
       clearcoat: 1,
       clearcoatRoughness: 0.08,
@@ -349,8 +385,8 @@ export function Ocean() {
       envMapIntensity: 3.2,
     });
     const darkIceMat = iceMat.clone();
-    darkIceMat.attenuationColor = new THREE.Color(0x4a5d78);
-    darkIceMat.attenuationDistance = 1.8;
+    darkIceMat.attenuationColor = new THREE.Color(0x1f6f9e); // old, dense blue ice
+    darkIceMat.attenuationDistance = 1.4;
     darkIceMat.roughness = 0.2;
     darkIceMat.envMapIntensity = 2;
     // facet shell: per-facet key light + fresnel edges, layered additively over the glass so every face of the
@@ -358,31 +394,58 @@ export function Ocean() {
     const shellMat = new THREE.ShaderMaterial({
       uniforms: { uKey: { value: new THREE.Vector3(-0.4, 0.85, 0.35).normalize() } },
       vertexShader: /* glsl */ `
-        varying vec3 vN; varying vec3 vV;
+        varying vec3 vN; varying vec3 vV; varying vec3 vO;
         void main() {
           vN = normalize(normalMatrix * normal);
+          vO = position;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           vV = normalize(-mv.xyz);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
-        uniform vec3 uKey; varying vec3 vN; varying vec3 vV;
+        uniform vec3 uKey; varying vec3 vN; varying vec3 vV; varying vec3 vO;
         void main() {
           vec3 n = normalize(vN);
           vec3 key = normalize((viewMatrix * vec4(uKey, 0.0)).xyz);
           float lam = max(dot(n, key), 0.0);
           float spec = pow(max(dot(reflect(-key, n), vV), 0.0), 40.0);
           float fres = pow(1.0 - max(dot(n, vV), 0.0), 3.0);
-          vec3 c = vec3(0.55, 0.7, 0.9) * (lam * 0.16 + fres * 0.5) + vec3(1.0) * spec * 0.9;
+          vec3 c = vec3(0.45, 0.78, 0.95) * (lam * 0.16 + fres * 0.5) + vec3(1.0) * spec * 0.9;
+          // annual layers of compacted snow: fine, slightly wavy horizontal bands through the ice
+          // irregular: two frequencies, warped, and fading in and out across the block
+          float warp = sin(vO.x * 2.3 + vO.z * 1.7) * 1.6 + sin(vO.x * 5.9 - vO.z * 4.1) * 0.5;
+          float band = sin(vO.y * 17.0 + warp) * 0.6 + sin(vO.y * 41.0 + warp * 1.7) * 0.4;
+          float mottle = 0.5 + 0.5 * sin(vO.x * 3.7 + vO.y * 2.1 + vO.z * 2.9); // ("patch" is a reserved word in GLSL)
+          c += vec3(0.6, 0.85, 1.0) * smoothstep(0.82, 1.0, band) * 0.03 * mottle;
+          c += vec3(0.1, 0.35, 0.55) * smoothstep(0.3, -0.6, vO.y) * 0.05; // deeper blue low in the block
           gl_FragColor = vec4(c, 1.0);
         }`,
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
+    // the blossom block: clearer, thinner-looking ice so the flower inside reads sharp, not smeared
+    const clearIceMat = iceMat.clone();
+    clearIceMat.roughness = 0.02;
+    clearIceMat.thickness = 1.1;
+    clearIceMat.dispersion = 0.06;
+    clearIceMat.attenuationColor = new THREE.Color(0x8fd2f2);
+    clearIceMat.attenuationDistance = 6;
+    // wind-packed snow crusting the tops: matte, slightly translucent at the edges, faintly sparkling
+    const crustMat = new THREE.MeshStandardMaterial({ color: 0xc9d9e4, vertexColors: true, roughness: 1, metalness: 0, transparent: true, opacity: 0.68, envMapIntensity: 0.25, normalMap: frost, normalScale: new THREE.Vector2(1, 1) }); // matte, never brighter than the light it gets
     const coreMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: new THREE.Color(0xf2f6ff), emissiveIntensity: 0.38 });
-    type Ice = { g: THREE.Group; spin: THREE.Vector3; baseY: number; bob: number };
+    type Ice = { g: THREE.Group; spin: THREE.Vector3; baseY: number; bob: number; sway?: boolean; inc?: Pick<Inclusion, "update"> };
     const ices: Ice[] = [];
+    const sakuras: ReturnType<typeof createSakura>[] = [];
+    const inclusions: Inclusion[] = [];
+    // what is frozen in each clear block (by its index in ICE), and how big it is relative to the block
+    const INCLUDE: Record<number, [(r: number) => Inclusion, number]> = {
+      2: [createJellyfish, 0.4],
+      4: [createAmmonite, 0.5],
+      7: [createPocketWatch, 0.5],
+      9: [createCoral, 0.52],
+      11: [createPlanktonVortex, 0.7],
+    };
     // pointer interaction: hover / drag-to-spin / click on every 3D object
     const interact = createInteraction(camera, scene, { reduced, onPing: () => abyss.ping++ });
     const ICE = [
@@ -404,15 +467,34 @@ export function Ocean() {
       const grp = new THREE.Group();
       const body = new THREE.Group(); // spins as one: the ice and the cloud frozen inside it
       const geo = crystalGeometry(r, 11 + i * 17, st);
-      body.add(new THREE.Mesh(geo, core ? iceMat : darkIceMat));
+      body.add(new THREE.Mesh(geo, i === 0 || INCLUDE[i] ? clearIceMat : core ? iceMat : darkIceMat));
       const shell = new THREE.Mesh(geo, shellMat);
       shell.renderOrder = 2;
       body.add(shell);
-      if (core) body.add(new THREE.Mesh(coreGeometry(r, 5 + i * 3, st), coreMat));
+      const snow = new THREE.Mesh(snowCap(geo, r), crustMat);
+      snow.renderOrder = 3;
+      body.add(snow);
+      let inc: Pick<Inclusion, "update" | "hover" | "click"> | undefined;
+      if (i === 0) {
+        // the hero block holds a cherry blossom frozen mid-bloom, facing out of the ice
+        const blossom = createSakura(r * 0.52);
+        blossom.root.rotation.set(-0.15, 0.25, 0.3);
+        body.add(blossom.root);
+        sakuras.push(blossom);
+        inc = blossom;
+      } else if (INCLUDE[i]) {
+        // the other clear blocks each hold something alive: hover quickens it, a tap sets it off
+        const [make, k] = INCLUDE[i];
+        const it = make(r * k);
+        body.add(it.root);
+        inclusions.push(it);
+        inc = it;
+      } else if (core) body.add(new THREE.Mesh(coreGeometry(r, 5 + i * 3, st), coreMat));
       grp.add(body);
-      interact.add({ hit: body, spin: body, scaleNode: grp });
+      interact.add({ hit: body, spin: body, scaleNode: grp, onHover: (on) => inc?.hover(on), onClick: () => inc?.click() });
       // on phones the hero crystal floats above the wordmark instead of beside it
       if (mobile && i === 0) grp.position.set(2.4, 6.6, -4);
+      else if (mobile && i === 1) grp.position.set(-3.1, 5.6, -6); // clear of the wordmark on a narrow screen
       else grp.position.set(mobile ? x * 0.55 : x, y, z);
       scene.add(grp);
       ices.push({
@@ -420,11 +502,13 @@ export function Ocean() {
         spin: new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.1 + Math.random() * 0.2, (Math.random() - 0.5) * 0.15),
         baseY: grp.position.y,
         bob: Math.random() * 6,
+        sway: i === 0, // the blossom block turns gently back and forth so the flower keeps facing out
+        inc,
       });
     });
 
     // The megalodon — big, circling in the abyss
-    const SHARK_L = mobile ? 26 : 38; // a true megalodon: half again the size of a great white
+    const SHARK_L = mobile ? 33 : 50; // a true megalodon: more than twice the length of a great white
     const shark = createMegalodon(SHARK_L);
     // the megalodon can't be grabbed — touch it and it whips away
     let spook = 0;
@@ -462,6 +546,8 @@ export function Ocean() {
     const spWake = new THREE.Vector3();
     const sonarRange = () => document.getElementById("sonar-range");
     const schoolH = new THREE.Vector3();
+    const schoolT = new THREE.Vector3();
+    let schoolInit = false;
     let sharkY = WORLD.abyssTop - 45; // waits below, rises into view on the plunge
     let theta = Math.PI * 0.85;
     // hunting: every few seconds in the abyss it charges the school, snout up, jaws open, and snaps
@@ -505,9 +591,13 @@ export function Ocean() {
     const BASE_Z = 17; // pulled back to keep the old framing with the longer lens
     // Perlin-ish 1D noise for the handheld camera
     const n1 = (x: number) => Math.sin(x) * 0.5 + Math.sin(x * 2.17 + 1.3) * 0.3 + Math.sin(x * 4.73 + 2.1) * 0.2;
+    let sized = "";
     const resize = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
+      const key = `${w}x${h}@${dpr}`;
+      if (key === sized) return; // nothing changed: keep the render targets as they are
+      sized = key;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       // ~45 mm lens: 38° vertical on landscape; on portrait screens hold the same horizontal angle (capped)
@@ -527,9 +617,12 @@ export function Ocean() {
     let visible = true;
     const onVis = () => {
       visible = !document.hidden;
+      // the frame queued before the tab was hidden is still pending: cancel it, or every return
+      // to the tab would start one more render loop running alongside the others
+      cancelAnimationFrame(raf);
       if (visible) {
-        clock.getDelta();
-        loop();
+        clock.getDelta(); // no catch-up jump for the time spent away
+        raf = requestAnimationFrame(loop);
       }
     };
     document.addEventListener("visibilitychange", onVis);
@@ -638,11 +731,17 @@ export function Ocean() {
       // ice
       for (const ice of ices) {
         const near = Math.abs(ice.g.position.y - camY) < 40;
+        if (near && ice.inc) ice.inc.update(dt, t);
         ice.g.visible = near;
         if (!near) continue;
-        ice.g.children[0].rotation.x += ice.spin.x * dt;
-        ice.g.children[0].rotation.y += ice.spin.y * dt + mouse.x * 0.002;
-        ice.g.children[0].rotation.z += ice.spin.z * dt;
+        if (ice.sway) {
+          ice.g.rotation.y = Math.sin(t * 0.32) * 0.55 + mouse.x * 0.15;
+          ice.g.rotation.x = Math.sin(t * 0.23 + 1) * 0.16 - mouse.y * 0.1;
+        } else {
+          ice.g.children[0].rotation.x += ice.spin.x * dt;
+          ice.g.children[0].rotation.y += ice.spin.y * dt + mouse.x * 0.002;
+          ice.g.children[0].rotation.z += ice.spin.z * dt;
+        }
         ice.g.position.y = ice.baseY + Math.sin(t * 0.5 + ice.bob) * 0.25;
       }
 
@@ -656,7 +755,7 @@ export function Ocean() {
       const abyssSpan = SEG.abyss[1] - SEG.abyss[0];
       const abyssForm = smooth(SEG.abyss[0] + abyssSpan * 0.38, SEG.abyss[0] + abyssSpan * 0.78, p);
       let huntBite = 0;
-      let huntLead = 0.6;
+      let huntGap = 0.8; // how far ahead of its jaws the school swims, in body lengths
       scatterKick = 0;
       if (!reduced && spawn.state === "done" && scare.state !== "run" && camY < WORLD.abyssTop + 3 && camY > WORLD.abyssBottom - 1 && abyssForm < 0.35 && t > hunt.next) {
         hunt.t0 = t;
@@ -667,7 +766,7 @@ export function Ocean() {
         if (hu < 2.2) {
           const charge = hu < 0.85 ? Math.sin((hu / 0.85) * Math.PI * 0.5) : Math.max(0, 1 - (hu - 0.85) / 1.35);
           theta += dt * 1.5 * charge; // the burst of speed
-          huntLead = 0.6 - 0.42 * charge; // it closes on the school
+          huntGap = 0.8 - 0.77 * charge; // it closes on the school until the fish are inside its mouth
           // jaws open on the approach, SNAP shut on the fish, a quick second chomp
           huntBite = hu < 0.82 ? THREE.MathUtils.smoothstep(hu, 0.12, 0.62) : hu > 1.0 && hu < 1.16 ? 0.65 : 0;
           if (hu >= 0.82 && hu - dt < 0.82) {
@@ -688,7 +787,8 @@ export function Ocean() {
       let spawnDim = 0; // lights sink while it is down there
       let rumble = 0;
       let eyes = 0;
-      if (spawn.state === "wait" && camY < WORLD.chaptersEnd - 30 && shark.ready()) {
+      // (not at the finale: if the model only finishes loading down there, it waits until we are back up in the dark)
+      if (spawn.state === "wait" && camY < WORLD.chaptersEnd - 30 && !finaleOn && shark.ready()) {
         spawn.state = "run";
         spawn.t0 = clock.elapsedTime;
         spawn.thumped = false;
@@ -749,11 +849,12 @@ export function Ocean() {
           spawnOrient = u < 0.7 ? "vel" : "";
         } else {
           spawn.state = "done";
+          delete document.documentElement.dataset.spawn; // in case a long frame skipped the step that clears it
         }
       }
       // deep down its eyes keep a faint red catchlight; the rim brightens with the dark
-      shark.eyeGlow(Math.max(eyes, (1 - sunny) * 0.1 + abyss.threat * 0.15));
-      shark.rim(0.15 + (1 - sunny) * 0.45);
+      shark.eyeGlow(Math.max(eyes, abyss.threat * 0.12)); // eyeshine only when it rises out of the dark, or is right on you
+      shark.rim(0.03 + (1 - sunny) * 0.07); // only a whisper of silhouette, no sheen
 
       // ── JUMP SCARE ── the first time we reach the abyss: the lights die, a beat of silence,
       // then the megalodon comes out of the black straight at the lens, hits, and peels away past the camera.
@@ -816,7 +917,8 @@ export function Ocean() {
           joltY = thrash * 0.4;
           lunge = 1;
           // teeth hit the glass wide open, then the jaws slam shut; a second gape and chomp
-          bite = u < 0.14 ? 1 : u > 0.34 && u < 0.52 ? 0.7 : 0;
+          // the jaws slam shut the instant it hits the glass (with the crack and the flash), then a second chomp
+          bite = u > 0.34 && u < 0.52 ? 0.7 : 0;
           if (u > 0.52 && u - dt * slowScare <= 0.52) flash = Math.max(flash, 0.55);
         } else if (T < 3.7) {
           // let go and peel away up and to the left, past the camera, back into the dark
@@ -832,7 +934,11 @@ export function Ocean() {
           document.documentElement.dataset.scare = "done";
         }
       }
-      if (crackHold > 0) crackHold -= dt;
+      if (finaleOn) {
+        // the call to action gets clean glass: a crack still on screen clears quickly
+        crackHold = 0;
+        crackV = Math.max(0, crackV - dt * 1.6);
+      } else if (crackHold > 0) crackHold -= dt;
       else crackV = Math.max(0, crackV - dt * 0.45);
       abyss.hush = hush;
 
@@ -881,11 +987,21 @@ export function Ocean() {
 
       // the school: always a little ahead of the hunter on its circuit
       {
-        const lead = theta + huntLead;
-        schoolC.set(Math.cos(lead) * RX, sharkY + Math.sin(lead * 2) * 3 + 1.5, CZ + Math.sin(lead) * RZ);
-        schoolH.set(-Math.sin(lead) * RX, Math.cos(lead * 2) * 3, Math.cos(lead) * RZ).normalize();
+        if (scare.state !== "run" && spawn.state === "done" && shark.ready()) {
+          // the school flees just in front of the jaws, so when they snap shut they close on the fish
+          schoolH.set(0, 0, 1).applyQuaternion(shark.root.quaternion).normalize();
+          shark.mouth(schoolT).addScaledVector(schoolH, SHARK_L * huntGap);
+        } else {
+          const lead = theta + 0.6;
+          schoolT.set(Math.cos(lead) * RX, sharkY + Math.sin(lead * 2) * 3 + 1.5, CZ + Math.sin(lead) * RZ);
+          schoolH.set(-Math.sin(lead) * RX, Math.cos(lead * 2) * 3, Math.cos(lead) * RZ).normalize();
+        }
+        if (!schoolInit) {
+          schoolC.copy(schoolT);
+          schoolInit = true;
+        } else schoolC.lerp(schoolT, 1 - Math.pow(0.00002, dt));
         const form = abyssForm;
-        const vis = p > SEG.abyss[0] - 0.012 && p < SEG.finale[0] + 0.02 ? 1 : 0;
+        const vis = p > SEG.abyss[0] - 0.012 && p < SEG.finale[0] - 0.004 ? 1 : 0; // gone before the call to action arrives
         fish.update({ dt, t, camera, center: schoolC, heading: schoolH, form, visible: vis, pointer: interact.pointer, scatter: scatterKick, hunter: shark.root.position });
       }
 
@@ -895,7 +1011,7 @@ export function Ocean() {
       deep.position.set(-6, camY + 20, 10);
       deep.target.position.set(0, camY, -10);
       // in the rush the light rides just in front of the snout, so the face is what you see
-      if (lunge > 0 && scare.state === "run") sharkLight.position.copy(camera.position).addScaledVector(fwd, 1).add(new THREE.Vector3(0, 5, 0));
+      if (lunge > 0 && scare.state === "run") sharkLight.position.copy(camera.position).addScaledVector(fwd, 1).y += 5;
       else sharkLight.position.set(sx, sy + SHARK_L * 0.35, sz + 6);
       sharkLight.intensity = scare.state === "run" && lunge > 0 ? 220 - 140 * lunge * lunge : (1 - sunny) * 42 * lit; // dims as it closes so the skin never blows out
       sharkLight.distance = scare.state === "run" ? 140 : 45; // a headlamp that reaches the shark as it comes out of the dark
@@ -937,13 +1053,17 @@ export function Ocean() {
       document.removeEventListener("visibilitychange", onVis);
       shark.dispose();
       fish.dispose();
+      sakuras.forEach((b) => b.dispose());
+      inclusions.forEach((b) => b.dispose());
       bubbles.dispose();
       delete document.documentElement.dataset.spawn;
       interact.dispose();
       seabed.dispose();
       titanic.dispose();
+      delete document.documentElement.dataset.scare;
       abyss.depth = 0;
       abyss.threat = 0;
+      abyss.hush = 0; // leaving mid-blackout must not keep the sound ducked on the next page
       cinema.dispose();
       scene.traverse((o) => {
         const mm = o as THREE.Mesh;
@@ -960,6 +1080,12 @@ export function Ocean() {
         (mm.material as THREE.Material | undefined)?.dispose();
       });
       pmrem.dispose();
+      // leave the context clean for whoever gets this canvas next (React's development double mount
+      // does): three.js makes its placeholder 3D textures before it sets any unpack flags, and a
+      // FLIP_Y left on by an image texture makes that upload fail with INVALID_OPERATION
+      const gl = renderer.getContext();
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       renderer.dispose();
     };
   }, []);

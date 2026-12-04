@@ -68,6 +68,22 @@ function normalTile(height: HTMLCanvasElement, strength: number) {
   return c;
 }
 
+/** contrast(c) brightness(b) saturate(k), in that order, as the CSS filter functions define them */
+function gradeByHand(g: CanvasRenderingContext2D, W: number, H: number, c: number, b: number, k: number) {
+  const img = g.getImageData(0, 0, W, H);
+  const d = img.data;
+  const cl = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+  for (let i = 0; i < d.length; i += 4) {
+    const r = cl(cl((d[i] / 255 - 0.5) * c + 0.5) * b);
+    const gg = cl(cl((d[i + 1] / 255 - 0.5) * c + 0.5) * b);
+    const bb = cl(cl((d[i + 2] / 255 - 0.5) * c + 0.5) * b);
+    d[i] = cl((0.213 + 0.787 * k) * r + (0.715 - 0.715 * k) * gg + (0.072 - 0.072 * k) * bb) * 255;
+    d[i + 1] = cl((0.213 - 0.213 * k) * r + (0.715 + 0.285 * k) * gg + (0.072 - 0.072 * k) * bb) * 255;
+    d[i + 2] = cl((0.213 - 0.213 * k) * r + (0.715 - 0.715 * k) * gg + (0.072 + 0.928 * k) * bb) * 255;
+  }
+  g.putImageData(img, 0, 0);
+}
+
 /**
  * HD skin: the model ships 1024² / 512² textures, which go soft up close. Upscale them with
  * high-quality filtering, grade them darker for the abyss, and layer tiling micro-detail on top.
@@ -92,9 +108,12 @@ async function hdSkin(W: number) {
   const ag = a.getContext("2d")!;
   ag.imageSmoothingEnabled = true;
   ag.imageSmoothingQuality = "high";
-  ag.filter = "contrast(1.22) brightness(0.8) saturate(0.8)";
+  // Safari before 18 has no canvas filters: there the same grade is applied to the pixels by hand
+  const canFilter = typeof ag.filter === "string";
+  if (canFilter) ag.filter = "contrast(1.22) brightness(0.8) saturate(0.8)";
   ag.drawImage(albedo, 0, 0, W, H);
-  ag.filter = "none";
+  if (canFilter) ag.filter = "none";
+  else gradeByHand(ag, W, H, 1.22, 0.8, 0.8);
   ag.globalCompositeOperation = "overlay";
   ag.globalAlpha = 0.22;
   ag.fillStyle = ag.createPattern(fine, "repeat")!;
@@ -163,7 +182,18 @@ export function createMegalodon(L = 14) {
   let model: THREE.Object3D | null = null;
   let jaw: THREE.Object3D | null = null;
   let skull: THREE.Object3D | null = null;
-  const rimU = { value: 0.35 };
+  // the jaw hinge, in skull space: the rig's own Jaw pivot sits too far back and low, so rotating
+  // about it swings the chin back through the throat. The bite rotates about a point near the corner
+  // of the mouth instead (found by comparing renders), so the chin drops down and forward like a real one.
+  const hinge = new THREE.Vector3();
+  let haveHinge = false;
+  const jawAxis = new THREE.Vector3();
+  const skullBase = new THREE.Quaternion();
+  const jawBaseQ = new THREE.Quaternion();
+  const jawBaseP = new THREE.Vector3();
+  let posed = false;
+  const jawTurn = new THREE.Quaternion();
+  const rimU = { value: 0.08 };
   let eyeMat: THREE.MeshStandardMaterial | null = null;
   // eyeshine: two soft red glows riding the skull, seen long before the body is
   const glowTex = (() => {
@@ -185,8 +215,6 @@ export function createMegalodon(L = 14) {
   const mouthMark = new THREE.Object3D();
   const mouthLocal = new THREE.Vector3();
   let haveMouth = false;
-  // a cold red glow deep in the gullet, only visible when the jaws are open
-  const throat = new THREE.PointLight("#8a1408", 0, L * 0.16, 2);
   let gape = 0; // smoothed jaw opening, 0–1
   let tAcc = 0;
 
@@ -207,17 +235,15 @@ export function createMegalodon(L = 14) {
           for (const t of [s0.map, s0.normalMap]) if (t) t.wrapS = t.wrapT = THREE.RepeatWrapping; // UVs run outside 0–1
           if (s0.map) s0.map.anisotropy = 8;
           if (src.name === "skin") {
+            // real shark skin is matte: dermal denticles scatter light, no wet gloss, no clearcoat
             const p = new THREE.MeshPhysicalMaterial({
               map: s0.map,
               normalMap: s0.normalMap,
-              normalScale: new THREE.Vector2(1.6, 1.6),
-              roughness: 0.5,
-              metalness: 0.02,
-              clearcoat: 0.45,
-              clearcoatRoughness: 0.38,
-              sheen: 0.2,
-              sheenColor: new THREE.Color("#5d7488"),
-              envMapIntensity: 0.25,
+              normalScale: new THREE.Vector2(1.35, 1.35),
+              roughness: 0.82,
+              metalness: 0,
+              specularIntensity: 0.35,
+              envMapIntensity: 0.12,
             });
             // a cold rim of light along the silhouette, the way a lamp catches a body in murky water
             p.onBeforeCompile = (sh) => {
@@ -236,13 +262,13 @@ export function createMegalodon(L = 14) {
           if (src.name === "teeth") {
             const s1 = src as THREE.MeshStandardMaterial;
             s1.color = new THREE.Color("#efe6d2"); // ivory, not paper white
-            s1.roughness = 0.32;
+            s1.roughness = 0.45;
             s1.metalness = 0;
             s1.envMapIntensity = 0.8;
           }
           if (src.name === "eye") {
-            s0.roughness = 0.12; // not mirror-sharp: avoids specular spikes past the HDR range
-            s0.envMapIntensity = 2;
+            s0.roughness = 0.3; // a dull, dark eye: no mirror highlights
+            s0.envMapIntensity = 0.5;
             s0.emissive = new THREE.Color("#ff1a0a");
             s0.emissiveIntensity = 0.06;
             eyeMat = s0;
@@ -292,13 +318,29 @@ export function createMegalodon(L = 14) {
           if (me.isMesh && !Array.isArray(me.material) && me.material.name === "teeth") teethMesh = me;
         });
         const tm = teethMesh as THREE.Mesh | null;
+        // Measure in the model's OWN space (+X forward, +Y up, Z across), not world space: by now the
+        // shark is already turned and scaled in the scene, and world axes would put the hinge and the
+        // eyes in the wrong places.
+        const toModel = scene.matrixWorld.clone().invert();
+        const boxInModel = (me: THREE.Mesh) => {
+          me.geometry.computeBoundingBox();
+          return me.geometry.boundingBox!.clone().applyMatrix4(toModel.clone().multiply(me.matrixWorld));
+        };
+        const modelToHead = (v: THREE.Vector3) => head.worldToLocal(v.applyMatrix4(scene.matrixWorld));
         if (tm) {
-          tm.geometry.computeBoundingBox();
-          const c = tm.geometry.boundingBox!.getCenter(new THREE.Vector3()).applyMatrix4(tm.matrixWorld);
-          mouthMark.position.copy(head.worldToLocal(c));
+          const tb = boxInModel(tm);
+          const tc = tb.getCenter(new THREE.Vector3());
+          mouthMark.position.copy(modelToHead(tc.clone()));
+          const jb = scene.getObjectByName("Jaw");
+          if (jb) {
+            // the corner of the mouth: the back of the tooth rows, halfway between upper and lower
+            const corner = modelToHead(new THREE.Vector3(tb.min.x + (tb.max.x - tb.min.x) * 0.06, tc.y, tc.z));
+            hinge.copy(jb.position).lerp(corner, 0.3);
+            haveHinge = true;
+          }
         }
         head.add(mouthMark);
-        // eyes: the eye geometry's bind-pose box holds both; put a glow on each side
+        // eyes: the eye geometry's box holds both, one at each end across the head (model Z)
         let eyeMesh: THREE.Mesh | null = null;
         scene.traverse((o) => {
           const me = o as THREE.Mesh;
@@ -306,21 +348,16 @@ export function createMegalodon(L = 14) {
         });
         const em = eyeMesh as THREE.Mesh | null;
         if (em) {
-          em.geometry.computeBoundingBox();
-          const bb = em.geometry.boundingBox!.clone().applyMatrix4(em.matrixWorld);
+          const bb = boxInModel(em);
           const c = bb.getCenter(new THREE.Vector3());
-          const half = bb.getSize(new THREE.Vector3());
+          const size = bb.getSize(new THREE.Vector3());
           const hs = head.getWorldScale(new THREE.Vector3()).x || 1;
           glows.forEach((gl, i) => {
-            // the eyes sit at the two ends of the box's widest horizontal axis
-            const off = half.z > half.x ? new THREE.Vector3(0, 0, (i ? 1 : -1) * half.z * 0.36) : new THREE.Vector3((i ? 1 : -1) * half.x * 0.36, 0, 0);
-            gl.position.copy(head.worldToLocal(c.clone().add(off)));
-            gl.scale.setScalar((L * 0.075) / hs);
+            gl.position.copy(modelToHead(c.clone().add(new THREE.Vector3(0, 0, (i ? 1 : -1) * size.z * 0.45))));
+            gl.scale.setScalar((L * 0.035) / hs);
             head.add(gl);
           });
         }
-        throat.position.set(-0.25, -0.1, 0); // behind the jaw hinge, inside the mouth (bone space)
-        head.add(throat);
       }
 
       if (gltf.animations.length) {
@@ -339,7 +376,23 @@ export function createMegalodon(L = 14) {
     if (!mixer || !action) return;
     tAcc += dt;
     action.timeScale = 0.62 + speed * 0.95; // heavy, unhurried strokes for something this big
+    // Put the skull and jaw back to the pose the animation gave them last frame BEFORE the mixer runs.
+    // The mixer only writes a bone when its animated value changes, and this clip's jaw never moves, so
+    // without this our bite offsets would pile up frame after frame and spin the jaw through the head.
+    if (posed) {
+      if (skull) skull.quaternion.copy(skullBase);
+      if (jaw) {
+        jaw.quaternion.copy(jawBaseQ);
+        jaw.position.copy(jawBaseP);
+      }
+    }
     mixer.update(dt);
+    if (skull) skullBase.copy(skull.quaternion);
+    if (jaw) {
+      jawBaseQ.copy(jaw.quaternion);
+      jawBaseP.copy(jaw.position);
+    }
+    posed = true;
     // a live shark never quite closes its mouth: a slow, slightly uneven breathing gape
     const idle = 0.05 + 0.035 * (0.5 + 0.5 * Math.sin(tAcc * 1.3)) * (0.7 + 0.3 * Math.sin(tAcc * 0.37));
     const goal = Math.max(idle, bite);
@@ -347,7 +400,16 @@ export function createMegalodon(L = 14) {
     // a real bite: the snout lifts first and the lower jaw drops, instead of the jaw swinging off its hinge
     const lift = Math.pow(Math.max(0, gape - 0.08) / 0.92, 0.7);
     if (skull) skull.rotateZ(0.09 * lift); // just a slight lift: the lower jaw does the biting
-    if (jaw) jaw.rotateZ(-0.52 * gape);
+    if (jaw) {
+      const a = -0.6 * gape;
+      if (haveHinge) {
+        // rotate about the hinge: move the bone's pivot around it by the same turn
+        jawAxis.set(0, 0, 1).applyQuaternion(jaw.quaternion);
+        jawTurn.setFromAxisAngle(jawAxis, a);
+        jaw.position.sub(hinge).applyQuaternion(jawTurn).add(hinge);
+      }
+      jaw.rotateZ(a);
+    }
     // remember where the mouth sits on the body while the jaws are shut; aiming uses this fixed point,
     // so opening and snapping the jaws never swings the whole body around
     if (gape < 0.12 && mouthMark.parent) {
@@ -355,7 +417,6 @@ export function createMegalodon(L = 14) {
       root.worldToLocal(mouthMark.getWorldPosition(mouthLocal));
       haveMouth = true;
     }
-    throat.intensity = Math.max(0, gape - 0.3) * 14; // only a faint flush of red deep in the gullet
   }
 
   function dispose() {
@@ -381,7 +442,7 @@ export function createMegalodon(L = 14) {
 
   /** 0–1: the eyes catch the light and burn red in the dark (the spawn's first sign of it). */
   function eyeGlow(v: number) {
-    if (eyeMat) eyeMat.emissiveIntensity = 0.06 + v * 16;
+    if (eyeMat) eyeMat.emissiveIntensity = 0.04 + v * 2.5; // a dull red sheen on the eye itself, never a glowing bulb
     glowMat.opacity = v;
     glows.forEach((g) => (g.visible = v > 0.01));
   }

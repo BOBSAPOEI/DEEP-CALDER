@@ -42,7 +42,6 @@ export default function CreditsPage() {
             ["Marble Bust 01", "marble_bust_01"],
             ["Old Gas Mask", "old_gas_mask"],
             ["Vintage Grandfather Clock 01", "vintage_grandfather_clock_01"],
-            ["Caged Hanging Light", "caged_hanging_light"],
           ].map(([name, id]) => (
             <li key={id}>
               <span>{name}</span>
@@ -51,6 +50,22 @@ export default function CreditsPage() {
               </a>
             </li>
           ))}
+          <li>
+            <span>The oil lantern</span>
+            <span>Modelled in code by Calder</span>
+          </li>
+          <li>
+            <span>The cherry blossom in the ice</span>
+            <span>Modelled in code by Calder</span>
+          </li>
+          <li>
+            <span>The jellyfish, ammonite, pocket watch, coral and plankton held in the ice</span>
+            <span>Modelled in code by Calder</span>
+          </li>
+          <li>
+            <span>The lanternfish school and the CALDER shoal</span>
+            <span>Modelled in code by Calder</span>
+          </li>
           <li>
             <span>The liner wreck</span>
             <span>Modelled in code by Calder (after the wreck of RMS Titanic)</span>

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createOilLantern } from "./lantern";
 
 /**
  * Props from Poly Haven (CC0, https://polyhaven.com) placed along the dive:
@@ -25,7 +26,7 @@ type Prop = {
   tint?: number;
   /** hangs from its top and swings (pendulum) */
   swing?: boolean;
-  /** carries a flickering light (the caged lantern) */
+  /** carries a flame (the oil lantern) */
   lamp?: boolean;
   /** drifts toward the camera by this many units as the camera passes its depth */
   approach?: number;
@@ -40,13 +41,13 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
   const k = mobile ? 0.55 : 1; // pull things toward the centre on narrow screens
   const PROPS: Prop[] = [
     { id: "marble_bust_01", size: 3, pos: [mobile ? 3.4 : 6, mobile ? -23.5 : -27, mobile ? -4 : 2], rot: [0.3, 0.8, -0.2], loadBelow: 10, float: true, tint: 0x9aa6b2 },
-    { id: "gothic_statue", size: 9, pos: [3 * k, -79, 4], rot: [0.15, -0.6, 0.4], loadBelow: -15, float: true, tint: 0xa4b4c2 },
+    { id: "gothic_statue", size: 9, pos: [mobile ? -1.4 : 3, -79, 4], rot: [0.15, -0.6, 0.4], loadBelow: -15, float: true, tint: 0xa4b4c2 },
     // a gas mask drifting up to the glass in the twilight, just before the plunge
     { id: "old_gas_mask", size: 3, pos: [1.8 * k, -59, -2], rot: [0.25, 0.15, -0.2], loadBelow: -10, float: true, approach: 6, tint: 0x9aa4ab },
     // a grandfather clock tumbling through the dark on the way down
     { id: "vintage_grandfather_clock_01", size: 8, pos: [-5.5 * k, -122, 0], rot: [0.5, 0.9, 1.05], loadBelow: -40, float: true, tint: 0x8a8f94 },
-    // a caged lamp hanging out of the dark above the wreck, swinging and failing
-    { id: "caged_hanging_light", size: 2.4, pos: [-3.5 * k, -154, 3], rot: [0, 0.4, 0], loadBelow: -60, swing: true, lamp: true },
+    // an old oil lantern adrift above the wreck, rocking in the current, its flame alive
+    { id: "oil_lantern", size: 2.0, pos: [-3.5 * k, -156.5, 4], rot: [0, 0.4, 0], loadBelow: -60, swing: true, lamp: true },
   ];
 
   const group = new THREE.Group();
@@ -92,7 +93,7 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
   floor.position.y = SEABED_Y;
   group.add(floor);
 
-  type Live = { obj: THREE.Object3D; base: THREE.Vector3; baseRot: THREE.Euler; float: boolean; phase: number; swing?: boolean; approach?: number; light?: THREE.PointLight; glow?: THREE.Sprite; cone?: THREE.Mesh; bulbs?: THREE.MeshStandardMaterial[] };
+  type Live = { obj: THREE.Object3D; base: THREE.Vector3; baseRot: THREE.Euler; float: boolean; phase: number; swing?: boolean; approach?: number; light?: THREE.PointLight; lampUpdate?: (dt: number, t: number) => number; glow?: THREE.Sprite; bulbs?: THREE.MeshStandardMaterial[] };
   const live: Live[] = [];
   const state = new Map<string, "idle" | "loading" | "done">();
   let disposed = false;
@@ -119,67 +120,39 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
     let obj = wrap;
     let light: THREE.PointLight | undefined;
     let glow: THREE.Sprite | undefined;
-    let cone: THREE.Mesh | undefined;
+    let lampUpdate: ((dt: number, t: number) => number) | undefined;
     const bulbs: THREE.MeshStandardMaterial[] = [];
     if (p?.swing) {
-      // pivot at the top so it swings like a pendulum; a chain-like line runs up into the dark
+      // no cable: the lantern drifts free, hung from an invisible point above it, so the current rocks it
+      // like a pendulum while it bobs
       const h = new THREE.Box3().setFromObject(wrap).getSize(new THREE.Vector3()).y;
       const pivot = new THREE.Group();
-      wrap.position.y = -h;
+      wrap.position.y = -h * 0.6;
       pivot.add(wrap);
-      const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 40, 6), new THREE.MeshStandardMaterial({ color: 0x2a2f33, roughness: 0.6, metalness: 0.8 }));
-      chain.position.y = 20;
-      pivot.add(chain);
       if (p.lamp) {
-        // make the fixture's glass and bulb actually glow
-        wrap.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (!m.isMesh) return;
-          for (const mat of (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshStandardMaterial[]) {
-            if (/glass|bulb|light|emiss/i.test(mat.name) || mat.transparent) {
-              mat.emissive = new THREE.Color(0xffb36b);
-              mat.emissiveIntensity = 3;
-              bulbs.push(mat);
-            }
-          }
-        });
-        // a soft volumetric cone of light falling from the lamp into the silt
-        const coneH = 22;
-        cone = new THREE.Mesh(
-          new THREE.ConeGeometry(7, coneH, 48, 1, true),
-          new THREE.ShaderMaterial({
-            uniforms: { uI: { value: 1 } },
-            vertexShader: "varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ vUv = uv; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }",
-            fragmentShader:
-              "uniform float uI; varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ float fall = pow(vUv.y, 1.6); float rim = pow(abs(dot(vN, vV)), 1.5); gl_FragColor = vec4(vec3(1.0,0.72,0.42), fall * rim * 0.1 * uI); }",
-            transparent: true,
-            depthWrite: false,
-            blending: THREE.AdditiveBlending,
-            side: THREE.DoubleSide,
-          }),
-        );
-        light = new THREE.PointLight(0xffb36b, 0, 34, 1.6);
-        light.position.y = -h * 0.55;
+        const lantern = wrap.userData.lampModel as THREE.Object3D | undefined;
+        const flameAt = lantern ? -h * 0.6 + wrap.scale.x * (lantern.userData.flameY as number) + 0.12 : -h * 0.3;
+        if (lantern) lampUpdate = lantern.userData.update as (dt: number, t: number) => number;
+        // an oil flame lights all round, warm and soft; one light, no beam
+        light = new THREE.PointLight(0xffb26b, 0, 24, 1.8);
+        light.position.y = flameAt;
         pivot.add(light);
-        glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xffc58a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-        glow.scale.setScalar(h * 1.6);
-        glow.position.y = -h * 0.55;
+        glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xffc98f, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+        glow.scale.setScalar(h * 0.5);
+        glow.position.y = flameAt;
         pivot.add(glow);
-        if (cone) {
-          cone.position.y = -h * 0.55 - 11;
-          pivot.add(cone);
-        }
       }
       obj = pivot;
     }
     obj.position.set(...pos);
     obj.rotation.set(...rot);
     group.add(obj);
-    live.push({ obj, base: obj.position.clone(), baseRot: obj.rotation.clone(), float, phase: Math.random() * 6, swing: p?.swing, approach: p?.approach, light, glow, cone, bulbs });
+    live.push({ obj, base: obj.position.clone(), baseRot: obj.rotation.clone(), float, phase: Math.random() * 6, swing: p?.swing, approach: p?.approach, light, glow, bulbs, lampUpdate });
     // floating props (and the lamp) are interactive; the wreck stays put
     if (p && (float || p.swing) && wrap.userData.spin) onProp?.({ id: p.id, root: wrap, spin: wrap.userData.spin, scaleNode: wrap.userData.spin });
   };
 
+  const lampDispose: (() => void)[] = [];
   let glowTexture: THREE.Texture | null = null;
   function glowTex() {
     if (glowTexture) return glowTexture;
@@ -187,9 +160,10 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
     c.width = c.height = 64;
     const g = c.getContext("2d")!;
     const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    grd.addColorStop(0, "rgba(255,220,170,1)");
-    grd.addColorStop(0.3, "rgba(255,170,90,0.45)");
-    grd.addColorStop(1, "rgba(255,140,60,0)");
+    grd.addColorStop(0, "rgba(255,240,220,1)");
+    grd.addColorStop(0.12, "rgba(255,214,170,0.55)");
+    grd.addColorStop(0.45, "rgba(255,180,120,0.08)");
+    grd.addColorStop(1, "rgba(255,160,100,0)");
     g.fillStyle = grd;
     g.fillRect(0, 0, 64, 64);
     glowTexture = new THREE.CanvasTexture(c);
@@ -198,6 +172,15 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
 
   const load = (p: Prop) => {
     state.set(p.id, "loading");
+    if (p.lamp) {
+      const model = createOilLantern();
+      lampDispose.push(model.userData.dispose as () => void);
+      const wrap = normalise(model, p.size);
+      wrap.userData.lampModel = model;
+      place(wrap, p.pos, p.rot, false, p);
+      state.set(p.id, "done");
+      return;
+    }
     loaderP ??= Promise.all([import("three/examples/jsm/loaders/GLTFLoader.js"), import("three/examples/jsm/libs/meshopt_decoder.module.js")]);
     loaderP.then(([{ GLTFLoader }, { MeshoptDecoder }]) => {
       if (disposed) return;
@@ -223,27 +206,37 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
   // a failing bulb: mostly on, with stutters and the odd blackout
   let flick = 1;
   let flickT = 0;
+  let lastT = 0;
   function update(camY: number, t: number, hush = 0) {
+    const dtL = Math.min(0.05, Math.max(0, t - lastT));
+    lastT = t;
     // everything starts loading up front, so the preloader covers it and nothing pops in mid-dive
     for (const p of PROPS) if (!state.has(p.id)) load(p);
     if (t > flickT) {
+      // an old lamp on a long cable: steady almost all the time, a soft sag now and then, very rarely out
       const r = Math.random();
-      flick = r < 0.08 ? 0.02 : r < 0.3 ? 0.35 + Math.random() * 0.4 : 0.85 + Math.random() * 0.15;
-      flickT = t + (r < 0.08 ? 0.25 + Math.random() * 0.6 : 0.04 + Math.random() * 0.14);
+      flick = r < 0.015 ? 0.08 : r < 0.07 ? 0.55 + Math.random() * 0.25 : 0.94 + Math.random() * 0.06;
+      flickT = t + (r < 0.015 ? 0.15 + Math.random() * 0.25 : r < 0.07 ? 0.06 + Math.random() * 0.1 : 0.3 + Math.random() * 0.9);
     }
     for (const l of live) {
       // only draw what is within reach of the camera
       l.obj.visible = Math.abs(l.base.y - camY) < 70;
       if (!l.obj.visible) continue;
       if (l.swing) {
-        l.obj.rotation.z = l.baseRot.z + Math.sin(t * 0.9 + l.phase) * 0.22;
-        l.obj.rotation.x = l.baseRot.x + Math.sin(t * 0.63 + l.phase) * 0.1;
+        l.obj.rotation.z = l.baseRot.z + Math.sin(t * 0.7 + l.phase) * 0.26 + Math.sin(t * 1.9 + l.phase) * 0.05;
+        l.obj.rotation.x = l.baseRot.x + Math.sin(t * 0.53 + l.phase) * 0.14;
+        l.obj.position.y = l.base.y + Math.sin(t * 0.45 + l.phase) * 0.35; // bobbing in the current
       }
-      const f = flick * (1 - hush); // the blackout kills the lamp too
-      if (l.light) l.light.intensity = 26 * f;
-      if (l.glow) (l.glow.material as THREE.SpriteMaterial).opacity = 0.75 * f;
-      if (l.cone) ((l.cone.material as THREE.ShaderMaterial).uniforms.uI.value = f);
-      if (l.bulbs) for (const b of l.bulbs) b.emissiveIntensity = 3 * f;
+      if (l.lampUpdate) {
+        // the lantern runs its own flame (it reacts to how the lantern moves); the blackout snuffs it
+        const f = l.lampUpdate(dtL, t) * (1 - hush);
+        if (l.light) l.light.intensity = 10 * f;
+        if (l.glow) (l.glow.material as THREE.SpriteMaterial).opacity = 0.35 * f;
+      } else {
+        const f = flick * (1 - hush);
+        if (l.light) l.light.intensity = 9 * f;
+        if (l.bulbs) for (const b of l.bulbs) b.emissiveIntensity = 1.8 * f;
+      }
       if (l.approach) {
         // drifts toward the lens while the camera is level with it
         const near = Math.max(0, 1 - Math.abs(l.base.y - camY) / 22);
@@ -270,6 +263,7 @@ export function createSeabed(scene: THREE.Scene, mobile: boolean, onProp?: (p: S
       });
     });
     glowTexture?.dispose();
+    lampDispose.forEach((d) => d());
     scene.remove(group);
   }
 
